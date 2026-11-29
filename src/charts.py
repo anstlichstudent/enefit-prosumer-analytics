@@ -6,6 +6,10 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.domain import EVENING_RAMP_HIGH_HOURS, PALETTE, SEASON_ORDER
+from src.formatting import format_eur, format_int, format_mwh, format_pct
+
+CONTRACT_MODE_TOTAL_CRISIS = "Total Eksposur & Krisis Agu 2022"
+CONTRACT_MODE_NEGATIVE_PRICE = "Eksposur 28 Negative Price Hour"
 
 _HOUR_TICK_VALS = [0, 3, 6, 9, 12, 15, 18, 21]
 _HOUR_TICK_TEXT = [f"{h:02d}:00" for h in _HOUR_TICK_VALS]
@@ -31,9 +35,9 @@ def _apply_clean_layout(
     """Apply consistent Light-mode layout, crisp typography, and horizontal top legend."""
     fig.update_layout(
         template="plotly_white",
-        title=dict(text=title, font=dict(size=15, color="#0F172A"), x=0.0, xanchor="left"),
+        title=dict(text=title, font=dict(size=14, color="#0F172A"), x=0.0, xanchor="left", y=0.95, yanchor="top"),
         height=height,
-        margin=dict(l=16, r=16, t=78, b=24),
+        margin=dict(l=16, r=16, t=92, b=24),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="#FFFFFF",
         font=dict(family="sans-serif", size=12, color="#0F172A"),
@@ -41,9 +45,10 @@ def _apply_clean_layout(
         legend=dict(
             orientation="h",
             yanchor="bottom",
-            y=1.05,
+            y=1.01,
             xanchor="left",
             x=0.0,
+            traceorder="normal",
             bgcolor="rgba(255,255,255,0.85)",
         ),
         xaxis=dict(title=xaxis_title, showgrid=True, gridcolor="#F1F5F9", zeroline=False),
@@ -201,13 +206,19 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
         )
 
     fig.add_hline(y=0, line_dash="dot", line_color="#94A3B8", line_width=1.1)
-    return _apply_clean_layout(
+    y_max = float(daily["median_price"].max())
+    if show_gas and daily["gas_price"].notna().any():
+        y_max = max(y_max, float(daily["gas_price"].max()))
+    y_min = float(min(0.0, daily["min_price"].min()))
+    _apply_clean_layout(
         fig,
         title=title,
         yaxis_title="EUR / MWh",
         xaxis_title="Tanggal",
-        height=390,
+        height=400,
     )
+    fig.update_yaxes(range=[y_min - 25.0, max(y_max * 1.24, 100.0)])
+    return fig
 
 
 def build_duck_curve_chart(profile_df: pd.DataFrame, title: str = "Profil Duck Curve 24 Jam") -> go.Figure:
@@ -298,3 +309,294 @@ def build_duck_comparison_chart(
         xaxis_title="Jam (Waktu Estonia)",
         height=390,
     )
+
+
+def build_weather_factor_chart(factor_df: pd.DataFrame, factor_label: str) -> go.Figure:
+    """Build column chart of capacity-weighted Solar Export Ratio (%) across weather factor bins."""
+    title = f"Pengaruh {factor_label} vs Solar Export Ratio<br><sup>Jam siang 06:00–20:00 · 15 County daratan</sup>"
+    if factor_df.empty:
+        return _empty_figure(title)
+
+    pct_labels = [format_pct(v) for v in factor_df["solar_export_ratio_pct"]]
+    hours_labels = [format_int(v) for v in factor_df["hours_count"]]
+    prod_labels = [format_mwh(v) for v in factor_df["avg_production_mwh"]]
+    customdata = list(zip(pct_labels, hours_labels, prod_labels))
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=factor_df["bin_label"],
+                y=factor_df["solar_export_ratio_pct"],
+                name="Solar Export Ratio",
+                marker=dict(color=PALETTE["solar_export_ratio"]),
+                text=pct_labels,
+                textposition="outside",
+                cliponaxis=False,
+                customdata=customdata,
+                hovertemplate=(
+                    "Kategori: %{x}<br>"
+                    "Solar Export Ratio: %{customdata[0]}<br>"
+                    "Rata-rata Production: %{customdata[2]}/jam<br>"
+                    "Observasi: %{customdata[1]} jam-county<extra></extra>"
+                ),
+            )
+        ]
+    )
+    max_val = float(factor_df["solar_export_ratio_pct"].max())
+    fig.update_yaxes(range=[0.0, max(max_val * 1.22, 1.0)])
+    _apply_clean_layout(
+        fig,
+        title=title,
+        yaxis_title="Solar Export Ratio (%)",
+        xaxis_title=factor_label,
+        height=390,
+    )
+    fig.update_layout(showlegend=False, hovermode="closest")
+    return fig
+
+
+def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
+    """Build grouped bar chart of mean hourly Shortage vs Surplus across Weather Forecast Error bins."""
+    title = "Weather Forecast Error D-1 vs Simulated Imbalance<br><sup>Jam siang 06:00–20:00 · Rata-rata per County</sup>"
+    if err_df.empty:
+        return _empty_figure(title)
+
+    fig = go.Figure()
+    hours_labels = [format_int(v) for v in err_df["hours_count"]]
+    abs_labels = [format_mwh(v) for v in err_df["abs_imbalance_mwh"]]
+
+    for col, label, color in (
+        ("shortage_mwh", "Shortage", PALETTE["shortage"]),
+        ("surplus_mwh", "Surplus", PALETTE["surplus"]),
+    ):
+        val_labels = [format_mwh(v) for v in err_df[col]]
+        fig.add_trace(
+            go.Bar(
+                x=err_df["bin_label"],
+                y=err_df[col],
+                name=label,
+                marker=dict(color=color),
+                text=[format_mwh(v, decimals=2, unit="").strip() for v in err_df[col]],
+                textposition="outside",
+                cliponaxis=False,
+                customdata=list(zip(val_labels, abs_labels, hours_labels)),
+                hovertemplate=(
+                    f"{label}: %{{customdata[0]}}/jam<br>"
+                    "|Simulated Imbalance| total: %{customdata[1]}/jam<br>"
+                    "Observasi: %{customdata[2]} jam-county<extra></extra>"
+                ),
+            )
+        )
+
+    max_val = float(max(err_df["shortage_mwh"].max(), err_df["surplus_mwh"].max()))
+    fig.update_yaxes(range=[0.0, max(max_val * 1.24, 0.1)])
+    _apply_clean_layout(
+        fig,
+        title=title,
+        yaxis_title="Rata-rata MWh / Jam per County",
+        xaxis_title="Besaran |Weather Forecast Error| D-1",
+        height=390,
+    )
+    fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
+    return fig
+
+
+def build_county_exposure_chart(county_df: pd.DataFrame, multiplier: float = 1.0) -> go.Figure:
+    """Build horizontal stacked bar chart of Estimated Imbalance Exposure by mainland County."""
+    title = (
+        f"Peringkat Exposure per County ({multiplier:.1f}x)"
+        "<br><sup>15 County daratan (UNKNOWN dikecualikan)</sup>"
+    )
+    if county_df.empty:
+        return _empty_figure(title)
+
+    known = county_df[county_df["county"] != "UNKNOWN"].sort_values(
+        ["total_exposure_eur", "county"],
+        ascending=[False, True],
+    )
+    if known.empty:
+        return _empty_figure(title)
+
+    total_labels = [format_eur(v, compact=True) for v in known["total_exposure_eur"]]
+    total_exact_labels = [format_eur(v) for v in known["total_exposure_eur"]]
+    shortage_labels = [format_eur(v) for v in known["shortage_exposure_eur"]]
+    surplus_labels = [format_eur(v) for v in known["surplus_exposure_eur"]]
+    share_labels = [format_pct(v) for v in known["share_of_mainland_pct"]]
+    solar_labels = [format_pct(v) for v in known["solar_export_ratio_pct"]]
+    customdata = list(zip(total_exact_labels, shortage_labels, surplus_labels, share_labels, solar_labels))
+
+    fig = go.Figure()
+    for col, label, color in (
+        ("shortage_exposure_eur", "Shortage", PALETTE["shortage"]),
+        ("surplus_exposure_eur", "Surplus", PALETTE["surplus"]),
+    ):
+        fig.add_trace(
+            go.Bar(
+                y=known["county"],
+                x=known[col],
+                name=label,
+                orientation="h",
+                marker=dict(color=color),
+                customdata=customdata,
+                hovertemplate=(
+                    "<b>%{y}</b><br>"
+                    "Total eksposur: %{customdata[0]} (%{customdata[3]} daratan)<br>"
+                    "Shortage: %{customdata[1]}<br>"
+                    "Surplus: %{customdata[2]}<br>"
+                    "Solar Export Ratio: %{customdata[4]}<extra></extra>"
+                ),
+            )
+        )
+
+    for county_name, total_val, label_txt in zip(known["county"], known["total_exposure_eur"], total_labels):
+        fig.add_annotation(
+            x=float(total_val),
+            y=county_name,
+            text=label_txt,
+            xanchor="left",
+            xshift=6,
+            showarrow=False,
+            font=dict(size=11, color="#334155"),
+        )
+
+    max_total = float(known["total_exposure_eur"].max())
+    _apply_clean_layout(
+        fig,
+        title=title,
+        yaxis_title="",
+        xaxis_title="Estimated Imbalance Exposure (EUR)",
+        height=470,
+    )
+    fig.update_layout(
+        barmode="stack",
+        hovermode="closest",
+        margin=dict(l=16, r=28, t=78, b=28),
+        yaxis=dict(autorange="reversed", showgrid=False),
+        xaxis=dict(range=[0.0, max(max_total * 1.24, 1.0)], showgrid=True, gridcolor="#E2E8F0"),
+    )
+    return fig
+
+
+def build_contract_risk_chart(
+    contract_df: pd.DataFrame,
+    metric_mode: str = CONTRACT_MODE_TOTAL_CRISIS,
+    multiplier: float = 1.0,
+) -> go.Figure:
+    """Compare Contract Types either on Total vs Aug 2022 Crisis exposure or 28 Negative Price Hours."""
+    if metric_mode not in (CONTRACT_MODE_TOTAL_CRISIS, CONTRACT_MODE_NEGATIVE_PRICE):
+        raise ValueError(
+            f"Unsupported metric_mode '{metric_mode}'. Expected one of "
+            f"{(CONTRACT_MODE_TOTAL_CRISIS, CONTRACT_MODE_NEGATIVE_PRICE)}."
+        )
+
+    if metric_mode == CONTRACT_MODE_NEGATIVE_PRICE:
+        title = (
+            f"Eksposur 28 Negative Price Hour ({multiplier:.1f}x)"
+            "<br><sup>Perbandingan antar Contract Type</sup>"
+        )
+        if contract_df.empty:
+            return _empty_figure(title)
+        if (
+            "negative_price_available" in contract_df.columns
+            and not bool(contract_df["negative_price_available"].any())
+        ) or contract_df["negative_price_hours_exposure_eur"].isna().all():
+            return _empty_figure(
+                title,
+                message=(
+                    "Rincian 28 Negative Price Hour hanya tersedia pada skala nasional "
+                    "(pilih County: Semua (Nasional))."
+                ),
+            )
+
+        val_labels = [format_eur(v) for v in contract_df["negative_price_hours_exposure_eur"]]
+        total_labels = [format_eur(v, compact=True) for v in contract_df["total_exposure_eur"]]
+        solar_labels = [format_pct(v) for v in contract_df["solar_export_ratio_pct"]]
+
+        fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=contract_df["contract_type"],
+                    y=contract_df["negative_price_hours_exposure_eur"],
+                    name="28 Negative Price Hour",
+                    marker=dict(color=PALETTE["negative_price"]),
+                    text=val_labels,
+                    textposition="outside",
+                    cliponaxis=False,
+                    customdata=list(zip(val_labels, total_labels, solar_labels)),
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        "Eksposur 28 Negative Price Hour: %{customdata[0]}<br>"
+                        "Total eksposur periode aktif: %{customdata[1]}<br>"
+                        "Solar Export Ratio: %{customdata[2]}<extra></extra>"
+                    ),
+                )
+            ]
+        )
+        max_val = float(contract_df["negative_price_hours_exposure_eur"].max())
+        fig.update_yaxes(range=[0.0, max(max_val * 1.24, 1.0)])
+        _apply_clean_layout(
+            fig,
+            title=title,
+            yaxis_title="Estimated Imbalance Exposure (EUR)",
+            xaxis_title="Contract Type",
+            height=470,
+        )
+        fig.update_layout(showlegend=False, hovermode="closest")
+        return fig
+
+    title = (
+        f"Risiko Contract Type: Total vs Krisis Agu 2022 ({multiplier:.1f}x)"
+        "<br><sup>Perbandingan beban simulasi antar tarif</sup>"
+    )
+    if contract_df.empty:
+        return _empty_figure(title)
+
+    total_compact = [format_eur(v, compact=True) for v in contract_df["total_exposure_eur"]]
+    crisis_compact = [format_eur(v, compact=True) for v in contract_df["aug_2022_crisis_exposure_eur"]]
+    total_exact = [format_eur(v) for v in contract_df["total_exposure_eur"]]
+    crisis_exact = [format_eur(v) for v in contract_df["aug_2022_crisis_exposure_eur"]]
+    share_labels = [format_pct(v) for v in contract_df["exposure_share_pct"]]
+    solar_labels = [format_pct(v) for v in contract_df["solar_export_ratio_pct"]]
+    customdata = list(zip(total_exact, crisis_exact, share_labels, solar_labels))
+
+    fig = go.Figure()
+    for col, label, color, text_vals in (
+        ("total_exposure_eur", "Total Eksposur", PALETTE["net_load"], total_compact),
+        ("aug_2022_crisis_exposure_eur", "Krisis Agu 2022", PALETTE["crisis_peak"], crisis_compact),
+    ):
+        fig.add_trace(
+            go.Bar(
+                x=contract_df["contract_type"],
+                y=contract_df[col],
+                name=label,
+                marker=dict(color=color),
+                text=text_vals,
+                textposition="outside",
+                textfont=dict(size=10),
+                cliponaxis=False,
+                customdata=customdata,
+                hovertemplate=(
+                    "<b>%{x}</b><br>"
+                    "Total eksposur: %{customdata[0]} (porsi %{customdata[2]})<br>"
+                    "Krisis Agu 2022: %{customdata[1]}<br>"
+                    "Solar Export Ratio: %{customdata[3]}<extra></extra>"
+                ),
+            )
+        )
+
+    max_val = float(
+        max(
+            contract_df["total_exposure_eur"].max(),
+            contract_df["aug_2022_crisis_exposure_eur"].max(),
+        )
+    )
+    fig.update_yaxes(range=[0.0, max(max_val * 1.24, 1.0)])
+    _apply_clean_layout(
+        fig,
+        title=title,
+        yaxis_title="Estimated Imbalance Exposure (EUR)",
+        xaxis_title="Contract Type",
+        height=470,
+    )
+    fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
+    return fig

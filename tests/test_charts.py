@@ -5,9 +5,34 @@ from __future__ import annotations
 import pandas as pd
 import plotly.graph_objects as go
 
-from src.analytics import DEFAULT_FILTERS, compute_duck_curve_comparison, compute_duck_curve_profile
-from src.charts import build_duck_comparison_chart, build_duck_curve_chart, build_price_trend_chart
-from src.data_loader import load_hourly_market_context, load_monthly_hourly_profile
+from src.analytics import (
+    DEFAULT_FILTERS,
+    FilterState,
+    compute_contract_risk_comparison,
+    compute_county_exposure_ranking,
+    compute_duck_curve_comparison,
+    compute_duck_curve_profile,
+    compute_forecast_error_vs_imbalance,
+    compute_weather_factor_profile,
+)
+from src.charts import (
+    CONTRACT_MODE_NEGATIVE_PRICE,
+    CONTRACT_MODE_TOTAL_CRISIS,
+    build_contract_risk_chart,
+    build_county_exposure_chart,
+    build_duck_comparison_chart,
+    build_duck_curve_chart,
+    build_forecast_error_imbalance_chart,
+    build_price_trend_chart,
+    build_weather_factor_chart,
+)
+from src.data_loader import (
+    load_daily_unit_summary,
+    load_hourly_contract_segment,
+    load_hourly_county_weather,
+    load_hourly_market_context,
+    load_monthly_hourly_profile,
+)
 from src.domain import PALETTE
 
 
@@ -65,3 +90,73 @@ def test_build_duck_curve_and_comparison_charts():
     assert isinstance(empty_fig, go.Figure)
     empty_comp_fig = build_duck_comparison_chart(pd.DataFrame())
     assert isinstance(empty_comp_fig, go.Figure)
+
+
+def test_build_weather_factor_and_forecast_error_charts():
+    weather = load_hourly_county_weather()
+    factor_df = compute_weather_factor_profile(weather, DEFAULT_FILTERS, "Solar Radiation")
+    fig_factor = build_weather_factor_chart(factor_df, "Solar Radiation")
+    assert isinstance(fig_factor, go.Figure)
+    assert len(fig_factor.data) == 1
+    bar_trace = fig_factor.data[0]
+    assert isinstance(bar_trace, go.Bar)
+    assert bar_trace.marker.color == PALETTE["solar_export_ratio"]
+    assert list(bar_trace.x) == list(factor_df["bin_label"])
+    assert any("%" in str(txt) for txt in bar_trace.text)
+
+    err_df = compute_forecast_error_vs_imbalance(weather, DEFAULT_FILTERS)
+    fig_err = build_forecast_error_imbalance_chart(err_df)
+    assert isinstance(fig_err, go.Figure)
+    assert fig_err.layout.barmode == "group"
+    by_name = {t.name: t for t in fig_err.data}
+    assert "Shortage" in by_name
+    assert "Surplus" in by_name
+    assert by_name["Shortage"].marker.color == PALETTE["shortage"]
+    assert by_name["Surplus"].marker.color == PALETTE["surplus"]
+
+    assert isinstance(build_weather_factor_chart(pd.DataFrame(), "Solar Radiation"), go.Figure)
+    assert isinstance(build_forecast_error_imbalance_chart(pd.DataFrame()), go.Figure)
+
+
+def test_build_county_exposure_and_contract_risk_charts():
+    daily = load_daily_unit_summary()
+    contract_seg = load_hourly_contract_segment()
+
+    county_df = compute_county_exposure_ranking(daily, DEFAULT_FILTERS)
+    fig_county = build_county_exposure_chart(county_df, multiplier=1.0)
+    assert isinstance(fig_county, go.Figure)
+    assert fig_county.layout.barmode == "stack"
+    assert fig_county.layout.yaxis.autorange == "reversed"
+    by_name = {t.name: t for t in fig_county.data}
+    assert by_name["Shortage"].marker.color == PALETTE["shortage"]
+    assert by_name["Surplus"].marker.color == PALETTE["surplus"]
+    assert by_name["Shortage"].orientation == "h"
+    assert len(by_name["Shortage"].y) == 15
+    assert "UNKNOWN" not in set(by_name["Shortage"].y)
+    assert by_name["Shortage"].y[0] == "Harjumaa"
+
+    contract_df = compute_contract_risk_comparison(contract_seg, DEFAULT_FILTERS, daily_df=daily)
+    fig_total = build_contract_risk_chart(contract_df, metric_mode=CONTRACT_MODE_TOTAL_CRISIS, multiplier=1.0)
+    assert isinstance(fig_total, go.Figure)
+    assert fig_total.layout.barmode == "group"
+    total_traces = {t.name: t for t in fig_total.data}
+    assert len(total_traces) == 2
+    assert any(t.marker.color == PALETTE["net_load"] for t in fig_total.data)
+    assert any(t.marker.color == PALETTE["crisis_peak"] for t in fig_total.data)
+
+    fig_neg = build_contract_risk_chart(contract_df, metric_mode=CONTRACT_MODE_NEGATIVE_PRICE, multiplier=1.0)
+    assert isinstance(fig_neg, go.Figure)
+    assert len(fig_neg.data) == 1
+    assert fig_neg.data[0].marker.color == PALETTE["negative_price"]
+    assert list(fig_neg.data[0].x) == ["Spot", "Fixed", "Combined", "General service"]
+
+    # County-filtered negative price mode gracefully returns empty-state annotation figure
+    county_contract_df = compute_contract_risk_comparison(contract_seg, FilterState(county="Harjumaa"), daily_df=daily)
+    fig_neg_county = build_contract_risk_chart(
+        county_contract_df, metric_mode=CONTRACT_MODE_NEGATIVE_PRICE, multiplier=1.0
+    )
+    assert isinstance(fig_neg_county, go.Figure)
+    assert len(fig_neg_county.data) == 0
+
+    assert isinstance(build_county_exposure_chart(pd.DataFrame()), go.Figure)
+    assert isinstance(build_contract_risk_chart(pd.DataFrame(), CONTRACT_MODE_TOTAL_CRISIS), go.Figure)

@@ -1,7 +1,8 @@
-"""Enefit Prosumer Analytics — Streamlit Dashboard Core (Overview & Duck Curve)."""
+"""Enefit Prosumer Analytics — Complete 4-Tab Streamlit Dashboard."""
 
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
 from src.analytics import (
@@ -10,17 +11,30 @@ from src.analytics import (
     DEFAULT_FILTERS,
     SEASON_ALL,
     SEGMENT_ALL,
+    WEATHER_FACTORS,
     FilterState,
+    compute_contract_risk_comparison,
+    compute_cost_direction_summary,
+    compute_county_exposure_ranking,
     compute_duck_curve_comparison,
     compute_duck_curve_profile,
     compute_duck_curve_summary,
+    compute_forecast_error_vs_imbalance,
     compute_overview_kpis,
+    compute_weather_factor_profile,
+    compute_weather_kpis,
     filter_market_context,
 )
 from src.charts import (
+    CONTRACT_MODE_NEGATIVE_PRICE,
+    CONTRACT_MODE_TOTAL_CRISIS,
+    build_contract_risk_chart,
+    build_county_exposure_chart,
     build_duck_comparison_chart,
     build_duck_curve_chart,
+    build_forecast_error_imbalance_chart,
     build_price_trend_chart,
+    build_weather_factor_chart,
 )
 from src.data_loader import (
     load_daily_unit_summary,
@@ -50,24 +64,44 @@ st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 1.4rem;
         padding-bottom: 2.5rem;
     }
     div[data-testid="stMetric"] {
         background-color: #F8FAFC;
         border: 1px solid #E2E8F0;
         border-radius: 10px;
-        padding: 12px 16px;
+        padding: 12px 14px;
+        min-height: 144px;
+        height: 100%;
+    }
+    [data-testid="stMetricLabel"],
+    [data-testid="stMetricLabel"] p,
+    [data-testid="stMetricLabel"] div {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: unset !important;
+        line-height: 1.25;
+        font-size: 0.84rem;
     }
     div[data-testid="stMetricValue"] {
-        font-size: 1.55rem;
+        font-size: 1.26rem;
         line-height: 1.25;
     }
-    div[data-testid="stMetricDelta"] {
-        font-size: 0.82rem;
+    div[data-testid="stMetricValue"] > div {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: unset !important;
+        overflow-wrap: anywhere;
     }
-    div[data-testid="stMetricDelta"] > div {
-        white-space: normal;
+    div[data-testid="stMetricDelta"] {
+        font-size: 0.78rem;
+    }
+    div[data-testid="stMetricDelta"] > div,
+    div[data-testid="stMetricDelta"] p {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: unset !important;
     }
     .insight-box {
         background-color: #EFF6FF;
@@ -88,6 +122,7 @@ st.markdown(
         padding: 14px 18px;
         color: #1E293B;
         margin-top: 0.5rem;
+        margin-bottom: 0.75rem;
         line-height: 1.55;
         font-size: 0.92rem;
     }
@@ -191,9 +226,19 @@ def _render_sidebar(year_months: list[str], mainland_counties: list[str]) -> Fil
     )
 
 
+def _render_empty_filter_warning(context_label: str) -> None:
+    """Display a consistent friendly empty-state guidance banner."""
+    st.warning(
+        f"Tidak ada data {context_label} yang cocok dengan kombinasi filter saat ini "
+        "(misalnya Residential tidak memiliki Contract Type Combined, beberapa County hanya memiliki Contract Type tertentu, "
+        "atau musim yang dipilih tidak ada pada rentang bulan tersebut). "
+        "Silakan ubah filter atau klik **Reset Filter** di sidebar."
+    )
+
+
 def _render_overview_tab(
     kpis: dict,
-    filt_market,
+    filt_market: pd.DataFrame,
     filters: FilterState,
     summary: dict,
 ) -> None:
@@ -202,11 +247,12 @@ def _render_overview_tab(
     ov = summary["overview_kpis"]
 
     if kpis["is_empty"]:
-        st.warning(
-            "Tidak ada catatan Prosumer yang cocok dengan kombinasi filter saat ini "
-            "(misalnya Residential tidak memiliki Contract Type Combined, atau musim yang dipilih tidak ada pada rentang bulan tersebut). "
-            "Silakan ubah filter atau klik **Reset Filter** di sidebar."
-        )
+        _render_empty_filter_warning("Prosumer")
+        if not filt_market.empty:
+            st.caption(
+                "Catatan: Grafik tren Day-Ahead Price di bawah tetap menampilkan kondisi pasar nasional "
+                "pada rentang waktu dan musim terpilih."
+            )
     else:
         col1, col2, col3, col4 = st.columns(4)
         ramp_caption = (
@@ -243,7 +289,7 @@ def _render_overview_tab(
                 delta_color="off",
             )
 
-    show_gas = st.checkbox("Tampilkan konteks harga gas 2022", value=False)
+    show_gas = st.checkbox("Tampilkan konteks harga gas 2022", value=False, key="overview_show_gas")
     st.plotly_chart(
         build_price_trend_chart(filt_market, show_gas=show_gas),
         use_container_width=True,
@@ -292,17 +338,14 @@ def _render_overview_tab(
 
 
 def _render_duck_curve_tab(
-    monthly_df,
+    monthly_df: pd.DataFrame,
     kpis: dict,
     filters: FilterState,
 ) -> None:
     """Render Tab 2 (Duck Curve) with ramp metrics, 24h profile chart, segment/season comparison, and insight."""
     profile_df = compute_duck_curve_profile(monthly_df, filters)
     if profile_df.empty or kpis["is_empty"]:
-        st.warning(
-            "Tidak ada profil 24 jam yang tersedia untuk kombinasi filter saat ini. "
-            "Silakan ubah filter atau klik **Reset Filter** di sidebar."
-        )
+        _render_empty_filter_warning("profil Duck Curve 24 jam")
         return
 
     dc_summary = compute_duck_curve_summary(
@@ -345,6 +388,7 @@ def _render_duck_curve_tab(
             "Antar Musim Estonia (Winter, Spring, Summer, Autumn)",
         ],
         horizontal=True,
+        key="duck_compare_radio",
     )
     compare_by = "customer_segment" if compare_option.startswith("Customer Segment") else "season"
     group_label = "Customer Segment" if compare_by == "customer_segment" else "Musim Estonia"
@@ -363,7 +407,17 @@ def _render_duck_curve_tab(
         )
 
     if compare_by == "customer_segment" and filters.contract_type == "Combined":
-        st.caption("Catatan: Contract Type Combined hanya digunakan oleh segmen Business sehingga kurva Residential tidak muncul.")
+        st.caption(
+            "Catatan: Contract Type Combined hanya digunakan oleh segmen Business sehingga kurva Residential tidak muncul."
+        )
+    elif compare_by == "customer_segment" and filters.customer_segment != SEGMENT_ALL:
+        st.caption(
+            "Catatan: Grafik kanan menampilkan kedua Customer Segment (Residential vs Business) agar perbandingan tetap terlihat."
+        )
+    elif compare_by == "season" and filters.season != SEASON_ALL:
+        st.caption(
+            "Catatan: Grafik kanan menampilkan seluruh Musim Estonia yang tersedia pada rentang bulan terpilih."
+        )
 
     st.markdown(
         """
@@ -378,6 +432,215 @@ def _render_duck_curve_tab(
           (<strong>Solar Export Ratio</strong> <code>4,94%</code>, <strong>Net Load</strong> tetap positif sepanjang hari), sementara pada skala musiman,
           <em>Spring</em> (<code>48,14 MWh/hari</code>) dan <em>Summer</em> (<code>42,37 MWh/hari</code>) menghasilkan <strong>Evening Ramp</strong>
           jauh lebih curam dibandingkan <em>Winter</em> (<code>2,16 MWh/hari</code>) ketika produksi surya sangat minim.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_weather_tab(
+    weather_df: pd.DataFrame,
+    kpis: dict,
+    filters: FilterState,
+) -> None:
+    """Render Tab 3 (Cuaca) with daylight forecast error KPIs, 4-factor selector, 2 charts, and insight."""
+    weather_kpis = compute_weather_kpis(weather_df, filters)
+    if kpis["is_empty"] or weather_kpis["is_empty"]:
+        _render_empty_filter_warning("cuaca dan Prosumer")
+        return
+
+    wcol1, wcol2 = st.columns(2)
+    with wcol1:
+        st.metric(
+            label="MAE Weather Forecast Error Cloud Cover (D-1)",
+            value=format_mwh(weather_kpis["mae_cloudcover_error_pp"], unit="pp"),
+            delta=f"Bias rata-rata (ramalan − aktual): {format_mwh(weather_kpis['mean_cloudcover_error_pp'], unit='pp')}",
+            delta_color="off",
+        )
+    with wcol2:
+        st.metric(
+            label="MAE Weather Forecast Error Solar Radiation (D-1)",
+            value=format_mwh(weather_kpis["mae_solar_radiation_error_wm2"], unit="W/m²"),
+            delta=f"Bias rata-rata (ramalan − aktual): {format_mwh(weather_kpis['mean_solar_radiation_error_wm2'], unit='W/m²')}",
+            delta_color="off",
+        )
+
+    scope_label = f"County {filters.county}" if filters.county != COUNTY_ALL else "15 County daratan (UNKNOWN dikecualikan)"
+    st.caption(
+        f"Jendela jam siang: 06:00–20:00 · Cakupan: {scope_label} · "
+        f"{format_int(weather_kpis['daylight_hours_count'])} observasi jam-county."
+    )
+    if filters.customer_segment != SEGMENT_ALL or filters.contract_type != CONTRACT_ALL:
+        st.caption(
+            "Catatan filter: Data cuaca historis & ramalan D-1 pada Tab 3 dihitung pada tingkat portofolio County "
+            "(tidak terpecah per Customer Segment maupun Contract Type)."
+        )
+
+    selected_factor = st.selectbox(
+        "Pilih Faktor Cuaca Inti",
+        options=list(WEATHER_FACTORS),
+        index=0,
+        key="weather_factor_select",
+    )
+
+    factor_df = compute_weather_factor_profile(weather_df, filters, selected_factor)
+    err_df = compute_forecast_error_vs_imbalance(weather_df, filters, error_basis="solar_radiation")
+
+    chart_col1, chart_col2 = st.columns(2)
+    with chart_col1:
+        st.plotly_chart(
+            build_weather_factor_chart(factor_df, selected_factor),
+            use_container_width=True,
+        )
+    with chart_col2:
+        st.plotly_chart(
+            build_forecast_error_imbalance_chart(err_df),
+            use_container_width=True,
+        )
+
+    st.markdown(
+        """
+        <div class="insight-box">
+          <strong>Apa artinya?</strong><br/>
+          • <strong>Penggerak utama Solar Export Ratio di jam siang (06:00–20:00):</strong> Radiasi surya menjadi penentu paling kuat
+          (<code>r = 0,89</code>), mendorong <strong>Solar Export Ratio</strong> dari <code>0,10%</code> (<code>0–10 W/m²</code>) hingga
+          <code>41,64%</code> pada intensitas <code>&gt;500 W/m²</code>. Sebaliknya, tutupan awan tebal (<code>80–100%</code>) menekan rasio ekspor ke
+          <code>3,22%</code> (<code>r = -0,43</code>) dan salju menurunkannya ke <code>0,96%</code>, sedangkan suhu hangat (<code>&gt;20 °C</code>,
+          <code>26,19%</code>) mencerminkan tingginya sinar matahari pada musim semi dan panas.<br/>
+          • <strong>Weather Forecast Error D-1 memicu lonjakan Simulated Imbalance:</strong> Rata-rata deviasi absolut ramalan cuaca D-1
+          mencapai <code>17,87 pp</code> untuk tutupan awan dan <code>31,62 W/m²</code> untuk radiasi surya. Saat
+          <code>|Weather Forecast Error|</code> radiasi surya melampaui <code>80 W/m²</code>, rata-rata <code>|Simulated Imbalance|</code>
+          per <strong>County</strong> melonjak dari <code>0,49 MWh/jam</code> (<code>0–15 W/m²</code>) menjadi <code>1,11 MWh/jam</code>
+          (<strong>Shortage</strong> <code>0,59 MWh/jam</code> vs <strong>Surplus</strong> <code>0,51 MWh/jam</code>) — lebih dari dua kali lipat.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _format_contract_table(contract_df: pd.DataFrame) -> pd.DataFrame:
+    """Format Contract Type summary rows into an Indonesian-locale display table."""
+    return pd.DataFrame(
+        {
+            "Contract Type": contract_df["contract_type"],
+            "Total Eksposur": [format_eur(v) for v in contract_df["total_exposure_eur"]],
+            "Porsi": [format_pct(v) for v in contract_df["exposure_share_pct"]],
+            "Shortage": [format_eur(v) for v in contract_df["shortage_exposure_eur"]],
+            "Surplus": [format_eur(v) for v in contract_df["surplus_exposure_eur"]],
+            "Krisis Agu 2022": [format_eur(v) for v in contract_df["aug_2022_crisis_exposure_eur"]],
+            "28 Negative Price Hour": [
+                format_eur(v) if avail else "Nasional saja"
+                for v, avail in zip(
+                    contract_df["negative_price_hours_exposure_eur"],
+                    contract_df["negative_price_available"],
+                )
+            ],
+            "Solar Export Ratio": [format_pct(v) for v in contract_df["solar_export_ratio_pct"]],
+        }
+    )
+
+
+def _render_cost_contract_tab(
+    daily_df: pd.DataFrame,
+    contract_seg_df: pd.DataFrame,
+    kpis: dict,
+    filters: FilterState,
+) -> None:
+    """Render Tab 4 (Biaya & Kontrak) with Shortage/Surplus metrics, caveat, County ranking, and Contract risk."""
+    direction = compute_cost_direction_summary(daily_df, filters)
+    if kpis["is_empty"] or direction["is_empty"]:
+        _render_empty_filter_warning("biaya simulasi dan Contract Type")
+        return
+
+    county_df = compute_county_exposure_ranking(daily_df, filters)
+    contract_df = compute_contract_risk_comparison(contract_seg_df, filters, daily_df=daily_df)
+
+    mcol1, mcol2, mcol3 = st.columns(3)
+    with mcol1:
+        st.metric(
+            label=f"Total Estimated Imbalance Exposure ({filters.multiplier:.1f}x)",
+            value=format_eur(direction["total_exposure_eur"], compact=True),
+            delta=f"Exact: {format_eur(direction['total_exposure_eur'])}",
+            delta_color="off",
+        )
+    with mcol2:
+        st.metric(
+            label="Porsi Eksposur Shortage (Pasokan Kurang)",
+            value=format_pct(direction["shortage_share_pct"]),
+            delta=f"{format_eur(direction['shortage_exposure_eur'], compact=True)} ({format_eur(direction['shortage_exposure_eur'])})",
+            delta_color="off",
+        )
+    with mcol3:
+        st.metric(
+            label="Porsi Eksposur Surplus (Pasokan Berlebih)",
+            value=format_pct(direction["surplus_share_pct"]),
+            delta=f"{format_eur(direction['surplus_exposure_eur'], compact=True)} ({format_eur(direction['surplus_exposure_eur'])})",
+            delta_color="off",
+        )
+
+    st.markdown(
+        f"""
+        <div class="caveat-box">
+          <strong>Catatan Transparansi Simulasi Biaya</strong><br/>
+          • Angka pada tab ini merupakan <strong>simulasi berbasis Day-Ahead Price</strong> dengan rumus
+          <code>|Simulated Imbalance| × |Day-Ahead Price| × {filters.multiplier:.1f}x</code> (baseline <code>t − 24 jam</code>),
+          <strong>bukan</strong> tarif penalti resmi TSO maupun tagihan aktual Enefit.<br/>
+          • <strong>County</strong> berkode <code>UNKNOWN</code> (<code>1,35%</code> eksposur nasional pada segmen <em>Business</em> + <em>Spot</em>)
+          tetap masuk dalam total nasional &amp; perbandingan <strong>Contract Type</strong> di atas saat <code>County: Semua (Nasional)</code>,
+          tetapi dikecualikan dari grafik peringkat 15 <strong>County</strong> daratan.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    contract_mode = st.radio(
+        "Pilih sudut pandang risiko Contract Type:",
+        options=[CONTRACT_MODE_TOTAL_CRISIS, CONTRACT_MODE_NEGATIVE_PRICE],
+        horizontal=True,
+        key="contract_chart_mode",
+    )
+
+    chart_col1, chart_col2 = st.columns(2)
+    with chart_col1:
+        st.plotly_chart(
+            build_county_exposure_chart(county_df, multiplier=filters.multiplier),
+            use_container_width=True,
+        )
+    with chart_col2:
+        st.plotly_chart(
+            build_contract_risk_chart(contract_df, metric_mode=contract_mode, multiplier=filters.multiplier),
+            use_container_width=True,
+        )
+
+    if filters.county != COUNTY_ALL:
+        st.caption(
+            f"Catatan filter County ({filters.county}): Total eksposur, Shortage/Surplus, dan Krisis Agu 2022 per Contract Type "
+            "sudah disaring khusus untuk County ini, sedangkan rincian jam-per-jam 28 Negative Price Hour hanya tersedia "
+            "pada skala nasional (County: Semua (Nasional))."
+        )
+
+    if not contract_df.empty:
+        with st.expander("Lihat tabel angka detail per Contract Type", expanded=False):
+            st.dataframe(
+                _format_contract_table(contract_df),
+                hide_index=True,
+                use_container_width=True,
+            )
+
+    st.markdown(
+        """
+        <div class="insight-box">
+          <strong>Apa artinya?</strong><br/>
+          • <strong>Konsentrasi geografis &amp; dominasi Shortage:</strong> Pada skala dasar <code>1.0x</code>, <strong>Shortage</strong> menyumbang
+          <code>54,75%</code> (<code>€10,40 jt</code>) vs <strong>Surplus</strong> <code>45,25%</code> (<code>€8,59 jt</code>). Dari 15
+          <strong>County</strong> daratan, <em>Harjumaa</em> (<code>€5,52 jt</code>; <code>29,07%</code> nasional) dan <em>Tartumaa</em>
+          (<code>€3,37 jt</code>; <code>17,74%</code> nasional) saja sudah menyumbang <code>46,81%</code> total eksposur nasional.<br/>
+          • <strong>Risiko Contract Type Spot saat krisis &amp; Negative Price Hour:</strong> <strong>Contract Type</strong> <em>Spot</em>
+          menanggung <code>75,65%</code> eksposur simulasi (<code>€14,37 jt</code> total; <code>€2,12 jt</code> pada krisis Agu 2022;
+          <code>€1.007,02</code> pada <code>28</code> <strong>Negative Price Hour</strong>), diikuti <em>Fixed</em> (<code>14,68%</code> /
+          <code>€2,79 jt</code>), <em>Combined</em> (<code>9,09%</code> / <code>€1,73 jt</code>), dan <em>General service</em>
+          (<code>0,59%</code> / <code>€111,14 rb</code>). Portofolio <em>Business</em> ber-<strong>Contract Type</strong> <em>Spot</em> di wilayah
+          urban menjadi pusat prioritas mitigasi risiko ketidakseimbangan.
         </div>
         """,
         unsafe_allow_html=True,
@@ -443,18 +706,10 @@ def main() -> None:
         _render_duck_curve_tab(monthly_df, kpis, filters)
 
     with tab3:
-        st.info(
-            "Tab **3. Cuaca** (analisis pengaruh radiasi surya, tutupan awan, suhu, salju/hujan terhadap "
-            "**Solar Export Ratio** serta dampak **Weather Forecast Error** D-1 jam siang `06:00–20:00` di 15 **County** daratan) "
-            "akan diselesaikan pada Ticket 03."
-        )
+        _render_weather_tab(weather_df, kpis, filters)
 
     with tab4:
-        st.info(
-            "Tab **4. Biaya & Kontrak** (peringkat **Estimated Imbalance Exposure** per **County** terpecah **Shortage** vs **Surplus**, "
-            "serta perbandingan risiko 4 **Contract Type** saat krisis 2022 & 28 **Negative Price Hour**) "
-            "akan diselesaikan pada Ticket 03."
-        )
+        _render_cost_contract_tab(daily_df, contract_seg_df, kpis, filters)
 
 
 if __name__ == "__main__":

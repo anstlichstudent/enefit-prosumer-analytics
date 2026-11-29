@@ -7,7 +7,13 @@ from typing import Any
 
 import pandas as pd
 
-from src.domain import EVENING_RAMP_HIGH_HOURS, EVENING_RAMP_LOW_HOURS, SEASON_ORDER
+from src.domain import (
+    CONTRACT_TYPE_ORDER,
+    DAYLIGHT_HOURS,
+    EVENING_RAMP_HIGH_HOURS,
+    EVENING_RAMP_LOW_HOURS,
+    SEASON_ORDER,
+)
 from src.metrics import (
     compute_evening_ramp,
     compute_max_hourly_ramp,
@@ -338,3 +344,338 @@ def compute_overview_kpis(
         "may_2023_negative_price_hours_count": may_2023_neg_hours,
         "days_count": int(filt_daily["date"].nunique()),
     }
+
+
+def _filter_daylight_weather(weather_df: pd.DataFrame, filters: FilterState) -> pd.DataFrame:
+    """Filter county weather to known mainland counties during daylight hours (06:00-20:00)."""
+    filt = filter_county_weather(weather_df, filters)
+    if filt.empty:
+        return filt
+    day_lo, day_hi = DAYLIGHT_HOURS
+    return filt[filt["hour"].between(day_lo, day_hi)].copy()
+
+
+def compute_weather_kpis(weather_df: pd.DataFrame, filters: FilterState) -> dict[str, Any]:
+    """Compute daylight (06:00-20:00) D-1 Weather Forecast Error KPIs across known mainland counties."""
+    daylight = _filter_daylight_weather(weather_df, filters)
+    if daylight.empty:
+        return {
+            "is_empty": True,
+            "mae_cloudcover_error_pp": float("nan"),
+            "mean_cloudcover_error_pp": float("nan"),
+            "mae_solar_radiation_error_wm2": float("nan"),
+            "mean_solar_radiation_error_wm2": float("nan"),
+            "daylight_hours_count": 0,
+        }
+
+    return {
+        "is_empty": False,
+        "mae_cloudcover_error_pp": float(daylight["abs_cloudcover_error_pp"].mean()),
+        "mean_cloudcover_error_pp": float(daylight["cloudcover_error_pp"].mean()),
+        "mae_solar_radiation_error_wm2": float(daylight["abs_solar_radiation_error_wm2"].mean()),
+        "mean_solar_radiation_error_wm2": float(daylight["solar_radiation_error_wm2"].mean()),
+        "daylight_hours_count": int(len(daylight)),
+    }
+
+
+WEATHER_FACTORS: tuple[str, ...] = (
+    "Solar Radiation",
+    "Cloud Cover",
+    "Temperature",
+    "Snowfall / Rain",
+)
+
+_WEATHER_CUT_SPECS: dict[str, tuple[str, list[float], list[str]]] = {
+    "Solar Radiation": (
+        "solar_radiation_wm2",
+        [float("-inf"), 10.0, 100.0, 300.0, 500.0, float("inf")],
+        ["0–10 W/m²", "10–100 W/m²", "100–300 W/m²", "300–500 W/m²", ">500 W/m²"],
+    ),
+    "Cloud Cover": (
+        "cloudcover_pct",
+        [float("-inf"), 20.0, 50.0, 80.0, float("inf")],
+        ["0–20%", "20–50%", "50–80%", "80–100%"],
+    ),
+    "Temperature": (
+        "temperature",
+        [float("-inf"), 0.0, 10.0, 20.0, float("inf")],
+        ["≤0 °C", "0–10 °C", "10–20 °C", ">20 °C"],
+    ),
+}
+
+_PRECIP_LABELS: list[str] = [
+    "Kering (Tanpa Hujan/Salju)",
+    "Hujan Saja",
+    "Salju / Campuran Salju",
+]
+
+
+def _assign_weather_factor_bins(daylight_df: pd.DataFrame, factor_key: str) -> tuple[pd.DataFrame, list[str]]:
+    """Attach canonical categorical bin_label column for one of the 4 core weather factors."""
+    if factor_key == "Snowfall / Rain":
+        valid = daylight_df.dropna(subset=["rain", "snowfall", "production_mwh", "capacity_kw_hours"]).copy()
+        if valid.empty:
+            return valid, _PRECIP_LABELS
+        snow = valid["snowfall"] > 0.0
+        rain = valid["rain"] > 0.0
+        labels = pd.Series(_PRECIP_LABELS[0], index=valid.index, dtype="object")
+        labels = labels.where(~(rain & ~snow), _PRECIP_LABELS[1])
+        labels = labels.where(~snow, _PRECIP_LABELS[2])
+        valid["bin_label"] = pd.Categorical(labels, categories=_PRECIP_LABELS, ordered=True)
+        return valid, _PRECIP_LABELS
+
+    spec = _WEATHER_CUT_SPECS.get(factor_key)
+    if spec is None:
+        raise ValueError(f"Unsupported weather factor '{factor_key}'. Expected one of {WEATHER_FACTORS}.")
+
+    col_name, edges, labels = spec
+    valid = daylight_df.dropna(subset=[col_name, "production_mwh", "capacity_kw_hours"]).copy()
+    if valid.empty:
+        return valid, labels
+    valid["bin_label"] = pd.cut(valid[col_name], bins=edges, labels=labels, ordered=True)
+    return valid, labels
+
+
+def compute_weather_factor_profile(
+    weather_df: pd.DataFrame,
+    filters: FilterState,
+    factor_key: str,
+) -> pd.DataFrame:
+    """Compute daylight capacity-weighted Solar Export Ratio (%) across bins of a core weather factor."""
+    if factor_key not in WEATHER_FACTORS:
+        raise ValueError(f"Unsupported weather factor '{factor_key}'. Expected one of {WEATHER_FACTORS}.")
+
+    cols = ["bin_label", "solar_export_ratio_pct", "avg_production_mwh", "hours_count"]
+    daylight = _filter_daylight_weather(weather_df, filters)
+    if daylight.empty:
+        return pd.DataFrame(columns=cols)
+
+    binned, ordered_labels = _assign_weather_factor_bins(daylight, factor_key)
+    if binned.empty:
+        return pd.DataFrame(columns=cols)
+
+    grouped = binned.groupby("bin_label", observed=True, as_index=False).agg(
+        production_sum=("production_mwh", "sum"),
+        capacity_sum=("capacity_kw_hours", "sum"),
+        avg_production_mwh=("production_mwh", "mean"),
+        hours_count=("production_mwh", "count"),
+    )
+    grouped = grouped[grouped["hours_count"] > 0].copy()
+    if grouped.empty:
+        return pd.DataFrame(columns=cols)
+
+    grouped["solar_export_ratio_pct"] = compute_weighted_solar_export_ratio(
+        grouped["production_sum"],
+        grouped["capacity_sum"],
+    )
+    grouped["bin_label"] = pd.Categorical(grouped["bin_label"].astype(str), categories=ordered_labels, ordered=True)
+    grouped = grouped.sort_values("bin_label").reset_index(drop=True)
+    grouped["bin_label"] = grouped["bin_label"].astype(str)
+    return grouped[cols]
+
+
+_FORECAST_ERROR_SPECS: dict[str, tuple[str, list[float], list[str]]] = {
+    "solar_radiation": (
+        "abs_solar_radiation_error_wm2",
+        [float("-inf"), 15.0, 40.0, 80.0, float("inf")],
+        ["0–15 W/m²", "15–40 W/m²", "40–80 W/m²", ">80 W/m²"],
+    ),
+    "cloudcover": (
+        "abs_cloudcover_error_pp",
+        [float("-inf"), 10.0, 25.0, 50.0, float("inf")],
+        ["0–10 pp", "10–25 pp", "25–50 pp", ">50 pp"],
+    ),
+}
+
+
+def compute_forecast_error_vs_imbalance(
+    weather_df: pd.DataFrame,
+    filters: FilterState,
+    error_basis: str = "solar_radiation",
+) -> pd.DataFrame:
+    """Compute daylight mean hourly Shortage, Surplus, and |Simulated Imbalance| across D-1 error tiers."""
+    spec = _FORECAST_ERROR_SPECS.get(error_basis)
+    if spec is None:
+        raise ValueError(f"Unsupported error_basis '{error_basis}'. Expected one of {tuple(_FORECAST_ERROR_SPECS)}.")
+
+    cols = ["bin_label", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh", "hours_count"]
+    err_col, edges, labels = spec
+    daylight = _filter_daylight_weather(weather_df, filters)
+    if daylight.empty:
+        return pd.DataFrame(columns=cols)
+
+    valid = daylight.dropna(
+        subset=[err_col, "simulated_imbalance_mwh", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh"]
+    ).copy()
+    if valid.empty:
+        return pd.DataFrame(columns=cols)
+
+    valid["bin_label"] = pd.cut(valid[err_col], bins=edges, labels=labels, ordered=True)
+    grouped = valid.groupby("bin_label", observed=True, as_index=False).agg(
+        shortage_mwh=("shortage_mwh", "mean"),
+        surplus_mwh=("surplus_mwh", "mean"),
+        abs_imbalance_mwh=("abs_imbalance_mwh", "mean"),
+        hours_count=("abs_imbalance_mwh", "count"),
+    )
+    grouped = grouped[grouped["hours_count"] > 0].copy()
+    if grouped.empty:
+        return pd.DataFrame(columns=cols)
+
+    grouped["bin_label"] = pd.Categorical(grouped["bin_label"].astype(str), categories=labels, ordered=True)
+    grouped = grouped.sort_values("bin_label").reset_index(drop=True)
+    grouped["bin_label"] = grouped["bin_label"].astype(str)
+    return grouped[cols]
+
+
+def compute_county_exposure_ranking(daily_df: pd.DataFrame, filters: FilterState) -> pd.DataFrame:
+    """Rank mainland counties (excluding UNKNOWN) by Shortage, Surplus, and total Estimated Imbalance Exposure."""
+    cols = [
+        "county",
+        "total_exposure_eur",
+        "shortage_exposure_eur",
+        "surplus_exposure_eur",
+        "share_of_mainland_pct",
+        "solar_export_ratio_pct",
+    ]
+    filt = _apply_filters(
+        daily_df,
+        filters,
+        filter_county=True,
+        require_known_county=True,
+        filter_segment=True,
+        filter_contract=True,
+    )
+    if filt.empty:
+        return pd.DataFrame(columns=cols)
+
+    grouped = filt.groupby("county", as_index=False).agg(
+        base_total=("base_exposure_eur", "sum"),
+        base_shortage=("base_shortage_exposure_eur", "sum"),
+        base_surplus=("base_surplus_exposure_eur", "sum"),
+        production_mwh=("production_mwh", "sum"),
+        capacity_kw_hours=("capacity_kw_hours", "sum"),
+    )
+    mult = float(filters.multiplier)
+    grouped["total_exposure_eur"] = grouped["base_total"] * mult
+    grouped["shortage_exposure_eur"] = grouped["base_shortage"] * mult
+    grouped["surplus_exposure_eur"] = grouped["base_surplus"] * mult
+
+    mainland_total = float(grouped["base_total"].sum())
+    grouped["share_of_mainland_pct"] = (
+        (grouped["base_total"] / mainland_total) * 100.0 if mainland_total > 0.0 else 0.0
+    )
+    grouped["solar_export_ratio_pct"] = compute_weighted_solar_export_ratio(
+        grouped["production_mwh"],
+        grouped["capacity_kw_hours"],
+    )
+    grouped = grouped.sort_values(["total_exposure_eur", "county"], ascending=[False, True]).reset_index(drop=True)
+    return grouped[cols]
+
+
+def compute_cost_direction_summary(daily_df: pd.DataFrame, filters: FilterState) -> dict[str, Any]:
+    """Summarize total, Shortage, and Surplus Estimated Imbalance Exposure (including UNKNOWN at national scope)."""
+    filt = filter_daily_summary(daily_df, filters)
+    if filt.empty:
+        return {
+            "is_empty": True,
+            "total_exposure_eur": float("nan"),
+            "shortage_exposure_eur": float("nan"),
+            "surplus_exposure_eur": float("nan"),
+            "shortage_share_pct": float("nan"),
+            "surplus_share_pct": float("nan"),
+        }
+
+    mult = float(filters.multiplier)
+    total_exp = float(filt["base_exposure_eur"].sum()) * mult
+    shortage_exp = float(filt["base_shortage_exposure_eur"].sum()) * mult
+    surplus_exp = float(filt["base_surplus_exposure_eur"].sum()) * mult
+    shortage_share = (shortage_exp / total_exp) * 100.0 if total_exp > 0.0 else float("nan")
+    surplus_share = (surplus_exp / total_exp) * 100.0 if total_exp > 0.0 else float("nan")
+
+    return {
+        "is_empty": False,
+        "total_exposure_eur": total_exp,
+        "shortage_exposure_eur": shortage_exp,
+        "surplus_exposure_eur": surplus_exp,
+        "shortage_share_pct": shortage_share,
+        "surplus_share_pct": surplus_share,
+    }
+
+
+def compute_contract_risk_comparison(
+    contract_seg_df: pd.DataFrame,
+    filters: FilterState,
+    daily_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Compare Estimated Imbalance Exposure, crisis risk, and Solar Export Ratio across Contract Types."""
+    cols = [
+        "contract_type",
+        "total_exposure_eur",
+        "shortage_exposure_eur",
+        "surplus_exposure_eur",
+        "exposure_share_pct",
+        "aug_2022_crisis_exposure_eur",
+        "negative_price_hours_exposure_eur",
+        "solar_export_ratio_pct",
+        "negative_price_available",
+    ]
+    use_county_daily = filters.county != COUNTY_ALL and daily_df is not None
+    source_df = (
+        filter_daily_summary(daily_df, filters)
+        if use_county_daily
+        else filter_contract_segment(contract_seg_df, filters)
+    )
+    if source_df.empty:
+        return pd.DataFrame(columns=cols)
+
+    mult = float(filters.multiplier)
+    grand_base_total = float(source_df["base_exposure_eur"].sum())
+    has_neg_col = not use_county_daily and "is_negative_price" in source_df.columns
+    neg_series = (
+        source_df["is_negative_price"].fillna(False)
+        if has_neg_col
+        else pd.Series(False, index=source_df.index)
+    )
+    aug_series = source_df["year_month"] == "2022-08"
+
+    rows: list[dict[str, Any]] = []
+    present_contracts = set(source_df["contract_type"].dropna().unique())
+    for contract in CONTRACT_TYPE_ORDER:
+        if contract not in present_contracts:
+            continue
+        ct_mask = source_df["contract_type"] == contract
+        sub = source_df.loc[ct_mask]
+        base_total = float(sub["base_exposure_eur"].sum())
+        total_exp = base_total * mult
+        shortage_exp = float(sub["base_shortage_exposure_eur"].sum()) * mult
+        surplus_exp = float(sub["base_surplus_exposure_eur"].sum()) * mult
+        aug_crisis_exp = float(sub.loc[aug_series.loc[sub.index], "base_exposure_eur"].sum()) * mult
+        neg_exp = (
+            float(sub.loc[neg_series.loc[sub.index], "base_exposure_eur"].sum()) * mult
+            if has_neg_col
+            else float("nan")
+        )
+        share_pct = (base_total / grand_base_total) * 100.0 if grand_base_total > 0.0 else 0.0
+        solar_ratio = float(
+            compute_weighted_solar_export_ratio(
+                float(sub["production_mwh"].sum()),
+                float(sub["capacity_kw_hours"].sum()),
+            )
+        )
+        rows.append(
+            {
+                "contract_type": contract,
+                "total_exposure_eur": total_exp,
+                "shortage_exposure_eur": shortage_exp,
+                "surplus_exposure_eur": surplus_exp,
+                "exposure_share_pct": share_pct,
+                "aug_2022_crisis_exposure_eur": aug_crisis_exp,
+                "negative_price_hours_exposure_eur": neg_exp,
+                "solar_export_ratio_pct": solar_ratio,
+                "negative_price_available": has_neg_col,
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame(rows, columns=cols)
