@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.formatting import (
+    format_decimal,
     format_eur,
     format_int,
     format_month_label,
@@ -48,3 +49,14 @@ def test_format_units_and_indonesian_month_labels():
     assert format_month_label("2022-10") == "Okt 2022"
     assert format_month_label("2022-12") == "Des 2022"
     assert format_month_label("2023-05") == "Mei 2023"
+
+
+def test_format_decimal_handles_optional_units_signs_and_missing():
+    assert format_decimal(0.89) == "0,89"
+    assert format_decimal(-0.43) == "-0,43"
+    assert format_decimal(-0.0) == "0,00"
+    assert format_decimal(17.87, unit="pp") == "17,87 pp"
+    assert format_decimal(31.62, unit="W/m²") == "31,62 W/m²"
+    assert format_decimal(1_234.567, decimals=1, unit="pp") == "1.234,6 pp"
+    assert format_decimal(float("nan"), unit="pp") == "—"
+    assert format_decimal(None) == "—"

@@ -45,7 +45,8 @@
       "hourly_market_context.parquet": 904442,
       "hourly_contract_segment.parquet": 4905394
     },
-    "total_processed_mb": 18.59
+    "total_processed_mb": 19.49,
+    "total_processed_mib": 18.59
   },
   "overview_kpis": {
     "avg_daily_evening_ramp_mwh": 24.95,
@@ -55,6 +56,8 @@
     "total_consumption_mwh": 463562.5,
     "total_net_load_mwh": 375018.12,
     "total_base_exposure_eur": 18995811.5,
+    "sensitivity_exposure_0_5x_eur": 9497905.75,
+    "sensitivity_exposure_2_0x_eur": 37991622.99,
     "total_shortage_exposure_eur": 10400975.88,
     "total_surplus_exposure_eur": 8594835.62,
     "shortage_exposure_share_pct": 54.75,
@@ -65,14 +68,29 @@
     "mean_day_ahead_price_eur_mwh": 157.22,
     "max_day_ahead_price_eur_mwh": 4000.0,
     "min_day_ahead_price_eur_mwh": -10.06,
+    "aug_2022_median_price_eur_mwh": 361.92,
+    "aug_2022_total_exposure_eur": 2886853.71,
+    "aug_2022_exposure_share_pct": 15.2,
+    "aug_2022_spot_share_pct": 73.32,
     "negative_price_hours_count": 28,
-    "may_2023_negative_price_hours_count": 24
+    "may_2023_negative_price_hours_count": 24,
+    "negative_price_hours_by_month": {
+      "2022-12": 2,
+      "2023-04": 2,
+      "2023-05": 24
+    },
+    "negative_price_daylight_hours_count": 26,
+    "negative_price_total_exposure_eur": 1296.42,
+    "spot_negative_price_share_pct": 77.68
   },
   "duck_curve_findings": {
     "overall": {
       "peak_production_hour": 12,
+      "peak_production_mwh": 18.57,
       "trough_net_load_hour": 12,
-      "peak_evening_net_load_hour": 20
+      "trough_net_load_mwh": 11.36,
+      "peak_evening_net_load_hour": 20,
+      "peak_evening_net_load_mwh": 32.0
     },
     "by_season": {
       "Winter": {
@@ -112,7 +130,23 @@
         "total_production_mwh": 45653.27,
         "total_consumption_mwh": 61388.41,
         "total_net_load_mwh": 15735.15,
-        "total_base_exposure_eur": 4309278.77
+        "total_base_exposure_eur": 4309278.77,
+        "production_share_pct": 51.56,
+        "consumption_share_pct": 13.24,
+        "exposure_share_pct": 22.69,
+        "negative_net_load_hours": [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "min_net_load_mwh": -7.08,
+        "min_net_load_hour": 13,
+        "max_net_load_mwh": 5.27
       },
       "Business": {
         "avg_daily_evening_ramp_mwh": 12.24,
@@ -121,12 +155,20 @@
         "total_production_mwh": 42891.11,
         "total_consumption_mwh": 402174.09,
         "total_net_load_mwh": 359282.97,
-        "total_base_exposure_eur": 14686532.72
+        "total_base_exposure_eur": 14686532.72,
+        "production_share_pct": 48.44,
+        "consumption_share_pct": 86.76,
+        "exposure_share_pct": 77.31,
+        "negative_net_load_hours": [],
+        "min_net_load_mwh": 18.38,
+        "min_net_load_hour": 12,
+        "max_net_load_mwh": 29.25
       }
     }
   },
   "weather_findings": {
     "daylight_hours_window": "06:00-20:00",
+    "daylight_observations_count": 143100,
     "all_hours_correlations_with_solar_export_ratio": {
       "solar_radiation_wm2": 0.9032,
       "cloudcover_pct": -0.291,
@@ -141,6 +183,15 @@
       "rain": -0.0524,
       "snowfall": -0.1394
     },
+    "solar_export_ratio_highlights": {
+      "solar_0_10_pct": 0.1,
+      "solar_gt_500_pct": 41.64,
+      "cloud_0_20_pct": 18.88,
+      "cloud_80_100_pct": 3.22,
+      "snow_pct": 0.96,
+      "dry_pct": 11.19,
+      "temp_gt_20_pct": 26.19
+    },
     "forecast_error_daylight": {
       "mean_cloudcover_error_pp": 6.56,
       "mae_cloudcover_error_pp": 17.87,
@@ -148,6 +199,13 @@
       "mae_solar_radiation_error_wm2": 31.62,
       "corr_abs_solar_error_vs_abs_imbalance": 0.1491,
       "corr_abs_cloud_error_vs_abs_imbalance": 0.0078
+    },
+    "forecast_error_jump": {
+      "low_err_0_15_abs_mwh": 0.49,
+      "high_err_gt_80_abs_mwh": 1.11,
+      "high_err_shortage_mwh": 0.59,
+      "high_err_surplus_mwh": 0.51,
+      "jump_ratio": 2.24
     }
   },
   "county_ranking": {
@@ -333,6 +391,10 @@
         "solar_export_ratio_pct": 2.12
       }
     ],
+    "top_2_base_exposure_eur": 8891662.97,
+    "top_2_national_share_pct": 46.81,
+    "top_2_mainland_share_pct": 47.45,
+    "top_3_national_share_pct": 55.23,
     "unknown_county": {
       "county_id": 12,
       "county": "UNKNOWN",
@@ -448,6 +510,8 @@
         "total_base_exposure_eur": 3308963.44,
         "negative_price_hours_exposure_eur": 359.32
       }
-    ]
+    ],
+    "business_spot_national_share_pct": 58.23,
+    "residential_spot_national_share_pct": 17.42
   }
 }

@@ -65,7 +65,7 @@ Analisis ini disusun untuk menjawab **4 pertanyaan bisnis utama** secara runtut 
 
 ### 4.4 Risiko Contract Type, Krisis 2022 & 28 Negative Price Hour (Tab 1 & Tab 4 — Kanan)
 
-- **Temuan & angka kunci:** Dilihat dari **Contract Type** (panel kanan Tab 4 dan grafik harga Tab 1), **Spot** menanggung **`75,65%`** dari seluruh **Estimated Imbalance Exposure** (`€14,37 jt`), disusul **Fixed** (`14,68%` / `€2,79 jt`), **Combined** khusus *Business* (`9,09%` / `€1,73 jt`), dan **General service** (`0,59%` / `€111,1 rb`). Kombinasi *Business* + *Spot* sendiri menyumbang **`58,23%`** eksposur nasional (`€11,06 jt`), sedangkan *Residential* + *Spot* `17,42%` (`€3,31 jt`). Guncangan harga terlihat pada dua ekstrem berbeda: saat krisis gas Agustus 2022 (**Day-Ahead Price** mencapai puncak `4.000,00 EUR/MWh` pada `17 Agu 2022 pukul 17:00`, dengan median bulanan `361,93 EUR/MWh`), satu bulan saja menyumbang `€2,89 jt` (`15,20%` eksposur `21` bulan, dengan `73,32%` di antaranya pada **Spot**). Sebaliknya, pada akhir periode muncul **`28` Negative Price Hour** (`24` jam pada Mei 2023, `2` jam April 2023, `2` jam Desember 2022; terendah `-10,06 EUR/MWh`), di mana `26` dari `28` jam terjadi pada jam siang (`06:00–20:00`) dan `77,68%` eksposur jam minus (`€1.007,02` dari `€1.296,43`) terkonsentrasi pada **Contract Type** *Spot*.
+- **Temuan & angka kunci:** Dilihat dari **Contract Type** (panel kanan Tab 4 dan grafik harga Tab 1), **Spot** menanggung **`75,65%`** dari seluruh **Estimated Imbalance Exposure** (`€14,37 jt`), disusul **Fixed** (`14,68%` / `€2,79 jt`), **Combined** khusus *Business* (`9,09%` / `€1,73 jt`), dan **General service** (`0,59%` / `€111,1 rb`). Kombinasi *Business* + *Spot* sendiri menyumbang **`58,23%`** eksposur nasional (`€11,06 jt`), sedangkan *Residential* + *Spot* `17,42%` (`€3,31 jt`). Guncangan harga terlihat pada dua ekstrem berbeda: saat krisis gas Agustus 2022 (**Day-Ahead Price** mencapai puncak `4.000,00 EUR/MWh` pada `17 Agu 2022 pukul 17:00`, dengan median bulanan `361,92 EUR/MWh`), satu bulan saja menyumbang `€2,89 jt` (`15,20%` eksposur `21` bulan, dengan `73,32%` di antaranya pada **Spot**). Sebaliknya, pada akhir periode muncul **`28` Negative Price Hour** (`24` jam pada Mei 2023, `2` jam April 2023, `2` jam Desember 2022; terendah `-10,06 EUR/MWh`), di mana `26` dari `28` jam terjadi pada jam siang (`06:00–20:00`) dan `77,68%` eksposur jam minus (`€1.007,02` dari `€1.296,42`) terkonsentrasi pada **Contract Type** *Spot*.
 - **Arti bagi bisnis:** Meskipun nilai nominal eksposur pada `28` **Negative Price Hour** masih kecil dibandingkan krisis 2022, kemunculan `24` jam negatif hanya dalam bulan Mei 2023 menandai pergeseran risiko struktural baru: **Prosumer** dengan tarif **Spot** mulai terpapar penalti pasar saat **Production** surya membanjiri jam siang.
 - **Saran aksi:** Tinjau ulang desain produk **Contract Type** untuk portofolio *Business* + *Spot* dengan opsi mekanisme *curtailment* pintar atau insentif konsumsi siang hari saat **Day-Ahead Price** mendekati nol/negatif, serta edukasi lindung nilai (*hedging*) menjelang periode puncak harga.
 
@@ -89,7 +89,7 @@ Analisis ini disusun untuk menjawab **4 pertanyaan bisnis utama** secara runtut 
 - **Cakupan jendela bersih (`636` hari):** Data diselaraskan pada rentang **`1 Sep 2021 – 29 Mei 2023`** (`15.264` jam agregat) agar seluruh tabel energi, **Installed Capacity**, harga listrik, harga gas, dan cuaca memiliki cakupan 24 jam penuh (`100%` kecocokan `client.csv`). Pemotongan 2 hari terakhir (`30–31 Mei 2023`) mengecualikan `1` jam negatif (`2023-05-30 23:00`, `-1,29 EUR/MWh`), sehingga jendela bersih memuat **`28` Negative Price Hour** (dari `29` jam pada dataset mentah).
 - **Nilai kosong transisi DST tanpa imputasi:** Sebanyak **`528` baris `target` kosong** (`264` pasangan unit-jam pada pukul `03:00` di 4 tanggal transisi *Daylight Saving Time* Estonia) serta **`2` jam harga kosong** saat transisi DST musim semi (`2022-03-27 02:00` dan `2023-03-26 02:00`) dibiarkan `NaN` tanpa pengisian buatan.
 - **Perlakuan County `UNKNOWN`:** **County** berkode `12` (`UNKNOWN`, `1` unit *Business* + *Spot*, `1,35%` eksposur nasional, `0,11%` **Production**, `1,80%` **Consumption**) tetap masuk ke total nasional dan **Duck Curve**, namun tidak memiliki koordinat stasiun cuaca sehingga dikecualikan dari analisis cuaca (Tab 3) dan peringkat `15` **County** daratan (Tab 4).
-- **Sifat simulasi biaya:** Dataset kompetisi tidak menyertakan tarif penalti keseimbangan resmi TSO/Enefit. **Simulated Imbalance** dihitung dengan baseline `Net Load[t] − Net Load[t − 24 jam]` per `prediction_unit_id`, dan **Estimated Imbalance Exposure** memakai rumus linear `|Simulated Imbalance| × |Day-Ahead Price| × pengali` (`0,5x–2,0x`, default `1,0x`). Di sistem nyata, **Surplus** satu segmen dapat sebagian mengimbangi **Shortage** segmen lain di tingkat agregasi portofolio.
+- **Sifat simulasi biaya:** Dataset kompetisi tidak menyertakan biaya penalti keseimbangan aktual dari operator jaringan (TSO) maupun Enefit. **Simulated Imbalance** dihitung dengan baseline `Net Load[t] − Net Load[t − 24 jam]` per `prediction_unit_id`, dan **Estimated Imbalance Exposure** memakai rumus linear `|Simulated Imbalance| × |Day-Ahead Price| × pengali` (`0,5x–2,0x`, default `1,0x`). Di sistem nyata, **Surplus** satu segmen dapat sebagian mengimbangi **Shortage** segmen lain di tingkat agregasi portofolio.
 - **Atribusi Sumber Data:** Dataset publik berasal dari kompetisi Kaggle [*Enefit - Predict Energy Behavior of Prosumers*](https://www.kaggle.com/competitions/predict-energy-behavior-of-prosumers) (~`1,01 GB` data mentah di `data/raw/`, tidak ikut disimpan di Git).
 
 ### Kamus Istilah & Lisensi
@@ -109,7 +109,7 @@ uv pip install -r requirements.txt
 # 2. Jalankan dashboard Streamlit secara lokal
 uv run streamlit run app.py
 
-# 3. Jalankan seluruh rangkaian pengujian otomatis (30 test)
+# 3. Jalankan seluruh rangkaian pengujian otomatis (33 test)
 uv run --with pytest pytest -v
 ```
 
@@ -121,7 +121,7 @@ uv run --with pytest pytest -v
 - **Prakiraan Cuaca D-1 (`forecast_weather.csv`):** Dipilih khusus jendela `DATE(forecast_datetime) − DATE(origin_datetime) = 1 hari`; `98` duplikat transisi DST pada stasiun daratan dirata-ratakan, `cloudcover_total` dikalikan `100` agar selaras pada skala `0–100%`, dan sisa numerik negatif kecil pada radiasi surya dipotong ke `0`.
 - **Single Source of Truth:** Seluruh angka ringkasan diverifikasi dan diekspor otomatis melalui `src/report_summary.py` ke `data/processed/pipeline_summary.json`.
 
-#### 2. Skema 5 Tabel Olahan (`data/processed/`, total `18,59 MiB`)
+#### 2. Skema 5 Tabel Olahan (`data/processed/`, total `19,49 MB` / `18,59 MiB`)
 | File Parquet | Ukuran | Baris | Tingkat Rincian (*Grain*) & Kegunaan |
 |---|---:|---:|---|
 | `daily_unit_summary.parquet` | `1,97 MiB` | `41.919` | `(date, prediction_unit_id)` — KPI nasional, filter multi-dimensi, & peringkat `15` **County** |
@@ -161,7 +161,7 @@ uv run --with pytest pytest -v
 │   ├── formatting.py               # Format angka, EUR, MWh, dan bulan Indonesia
 │   ├── metrics.py                  # Rumus metrik energi, imbalance & forecast error
 │   └── report_summary.py           # Generator single-source-of-truth pipeline_summary.json
-└── tests/                          # 30 unit & contract tests (pytest)
+└── tests/                          # 33 unit & contract tests (pytest)
 ```
 
 </details>

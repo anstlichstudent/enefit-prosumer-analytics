@@ -332,6 +332,50 @@ def test_compute_duck_curve_profile_and_summary():
     assert compute_duck_curve_summary(empty_profile)["is_empty"] is True
 
 
+def test_compute_duck_curve_summary_restricts_evening_peak_to_17_22_with_fallback():
+    morning_spike_profile = pd.DataFrame(
+        {
+            "hour": [8, 12, 16, 17, 19, 22, 23],
+            "production_mwh": [1.0, 20.0, 4.0, 1.0, 0.0, 0.0, 0.0],
+            "consumption_mwh": [101.0, 10.0, 74.0, 21.0, 45.0, 46.0, 80.0],
+            "net_load_mwh": [100.0, -10.0, 70.0, 20.0, 45.0, 46.0, 80.0],
+        }
+    )
+    summary = compute_duck_curve_summary(morning_spike_profile)
+    assert summary["is_empty"] is False
+    assert summary["peak_production_hour"] == 12
+    assert summary["trough_net_load_hour"] == 12
+    # Morning spike at 08:00 (100.0) and late night 23:00 (80.0) must not override evening window 17..22 (max 46.0 at 22:00)
+    assert summary["peak_evening_net_load_hour"] == 22
+    assert summary["peak_evening_net_load_mwh"] == pytest.approx(46.0)
+
+    # Boundary test at hour 17
+    boundary_17 = pd.DataFrame(
+        {
+            "hour": [8, 12, 17, 20],
+            "production_mwh": [1.0, 15.0, 1.0, 0.0],
+            "consumption_mwh": [91.0, 5.0, 51.0, 30.0],
+            "net_load_mwh": [90.0, -10.0, 50.0, 30.0],
+        }
+    )
+    boundary_summary = compute_duck_curve_summary(boundary_17)
+    assert boundary_summary["peak_evening_net_load_hour"] == 17
+    assert boundary_summary["peak_evening_net_load_mwh"] == pytest.approx(50.0)
+
+    # Partial fixture with no rows in 17..22 falls back cleanly to 24h maximum
+    partial_no_evening = pd.DataFrame(
+        {
+            "hour": [8, 12, 14],
+            "production_mwh": [1.0, 15.0, 10.0],
+            "consumption_mwh": [61.0, 5.0, 15.0],
+            "net_load_mwh": [60.0, -10.0, 5.0],
+        }
+    )
+    fallback_summary = compute_duck_curve_summary(partial_no_evening)
+    assert fallback_summary["peak_evening_net_load_hour"] == 8
+    assert fallback_summary["peak_evening_net_load_mwh"] == pytest.approx(60.0)
+
+
 def test_compute_duck_curve_comparison_segments_and_seasons():
     monthly = load_monthly_hourly_profile()
 
@@ -513,7 +557,7 @@ def test_compute_forecast_error_vs_imbalance_bins_daylight_and_empty():
             "abs_imbalance_mwh": [0.4, 1.2, 5.0, 5.0, float("nan")],
         }
     )
-    res = compute_forecast_error_vs_imbalance(synth, DEFAULT_FILTERS, error_basis="solar_radiation")
+    res = compute_forecast_error_vs_imbalance(synth, DEFAULT_FILTERS)
     assert list(res.columns) == ["bin_label", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh", "hours_count"]
     assert len(res) == 2
     assert list(res["bin_label"]) == ["0–15 W/m²", ">80 W/m²"]
@@ -523,13 +567,10 @@ def test_compute_forecast_error_vs_imbalance_bins_daylight_and_empty():
 
     # Real data check: solar radiation error tiers rise monotonically in abs_imbalance_mwh
     weather = load_hourly_county_weather()
-    solar_err = compute_forecast_error_vs_imbalance(weather, DEFAULT_FILTERS, error_basis="solar_radiation")
+    solar_err = compute_forecast_error_vs_imbalance(weather, DEFAULT_FILTERS)
     assert list(solar_err["bin_label"]) == ["0–15 W/m²", "15–40 W/m²", "40–80 W/m²", ">80 W/m²"]
     assert solar_err["abs_imbalance_mwh"].is_monotonic_increasing
     assert solar_err.iloc[-1]["abs_imbalance_mwh"] > solar_err.iloc[0]["abs_imbalance_mwh"] * 2.0
-
-    cloud_err = compute_forecast_error_vs_imbalance(weather, DEFAULT_FILTERS, error_basis="cloudcover")
-    assert list(cloud_err["bin_label"]) == ["0–10 pp", "10–25 pp", "25–50 pp", ">50 pp"]
 
     empty_err = compute_forecast_error_vs_imbalance(
         weather,
@@ -537,9 +578,6 @@ def test_compute_forecast_error_vs_imbalance_bins_daylight_and_empty():
     )
     assert empty_err.empty
     assert list(empty_err.columns) == ["bin_label", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh", "hours_count"]
-
-    with pytest.raises(ValueError):
-        compute_forecast_error_vs_imbalance(weather, DEFAULT_FILTERS, error_basis="invalid")
 
 
 def test_compute_county_exposure_ranking_excludes_unknown_scales_linearly_and_handles_empty():

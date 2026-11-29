@@ -180,8 +180,11 @@ def compute_duck_curve_summary(
             "max_hourly_ramp_mwh": float("nan"),
             "ramp_is_profile_approx": True,
             "peak_production_hour": None,
+            "peak_production_mwh": float("nan"),
             "trough_net_load_hour": None,
+            "trough_net_load_mwh": float("nan"),
             "peak_evening_net_load_hour": None,
+            "peak_evening_net_load_mwh": float("nan"),
         }
 
     prof_evening, prof_max_hr = _compute_profile_ramps(profile_df)
@@ -197,9 +200,24 @@ def compute_duck_curve_summary(
 
     prod_valid = profile_df.dropna(subset=["production_mwh"])
     net_valid = profile_df.dropna(subset=["net_load_mwh"])
+    high_lo, high_hi = EVENING_RAMP_HIGH_HOURS
+    evening_net = net_valid[net_valid["hour"].between(high_lo, high_hi)]
+    evening_source = evening_net if not evening_net.empty else net_valid
+
     peak_prod_hour = int(prod_valid.loc[prod_valid["production_mwh"].idxmax(), "hour"]) if not prod_valid.empty else None
+    peak_prod_mwh = float(prod_valid["production_mwh"].max()) if not prod_valid.empty else float("nan")
     trough_net_hour = int(net_valid.loc[net_valid["net_load_mwh"].idxmin(), "hour"]) if not net_valid.empty else None
-    peak_net_hour = int(net_valid.loc[net_valid["net_load_mwh"].idxmax(), "hour"]) if not net_valid.empty else None
+    trough_net_mwh = float(net_valid["net_load_mwh"].min()) if not net_valid.empty else float("nan")
+    peak_evening_net_hour = (
+        int(evening_source.loc[evening_source["net_load_mwh"].idxmax(), "hour"])
+        if not evening_source.empty
+        else None
+    )
+    peak_evening_net_mwh = (
+        float(evening_source["net_load_mwh"].max())
+        if not evening_source.empty
+        else float("nan")
+    )
 
     return {
         "is_empty": False,
@@ -207,8 +225,11 @@ def compute_duck_curve_summary(
         "max_hourly_ramp_mwh": max_hourly_ramp,
         "ramp_is_profile_approx": approx_flag,
         "peak_production_hour": peak_prod_hour,
+        "peak_production_mwh": peak_prod_mwh,
         "trough_net_load_hour": trough_net_hour,
-        "peak_evening_net_load_hour": peak_net_hour,
+        "trough_net_load_mwh": trough_net_mwh,
+        "peak_evening_net_load_hour": peak_evening_net_hour,
+        "peak_evening_net_load_mwh": peak_evening_net_mwh,
     }
 
 
@@ -436,6 +457,25 @@ def _assign_weather_factor_bins(daylight_df: pd.DataFrame, factor_key: str) -> t
     return valid, labels
 
 
+def _finalize_binned_profile(
+    grouped: pd.DataFrame,
+    ordered_labels: list[str],
+    cols: list[str],
+) -> pd.DataFrame:
+    """Filter non-empty bins, restore canonical bin ordering, and project output columns."""
+    non_empty = grouped[grouped["hours_count"] > 0].copy()
+    if non_empty.empty:
+        return pd.DataFrame(columns=cols)
+    non_empty["bin_label"] = pd.Categorical(
+        non_empty["bin_label"].astype(str),
+        categories=ordered_labels,
+        ordered=True,
+    )
+    non_empty = non_empty.sort_values("bin_label").reset_index(drop=True)
+    non_empty["bin_label"] = non_empty["bin_label"].astype(str)
+    return non_empty[cols]
+
+
 def compute_weather_factor_profile(
     weather_df: pd.DataFrame,
     filters: FilterState,
@@ -460,71 +500,42 @@ def compute_weather_factor_profile(
         avg_production_mwh=("production_mwh", "mean"),
         hours_count=("production_mwh", "count"),
     )
-    grouped = grouped[grouped["hours_count"] > 0].copy()
-    if grouped.empty:
-        return pd.DataFrame(columns=cols)
-
     grouped["solar_export_ratio_pct"] = compute_weighted_solar_export_ratio(
         grouped["production_sum"],
         grouped["capacity_sum"],
     )
-    grouped["bin_label"] = pd.Categorical(grouped["bin_label"].astype(str), categories=ordered_labels, ordered=True)
-    grouped = grouped.sort_values("bin_label").reset_index(drop=True)
-    grouped["bin_label"] = grouped["bin_label"].astype(str)
-    return grouped[cols]
+    return _finalize_binned_profile(grouped, ordered_labels, cols)
 
 
-_FORECAST_ERROR_SPECS: dict[str, tuple[str, list[float], list[str]]] = {
-    "solar_radiation": (
-        "abs_solar_radiation_error_wm2",
-        [float("-inf"), 15.0, 40.0, 80.0, float("inf")],
-        ["0–15 W/m²", "15–40 W/m²", "40–80 W/m²", ">80 W/m²"],
-    ),
-    "cloudcover": (
-        "abs_cloudcover_error_pp",
-        [float("-inf"), 10.0, 25.0, 50.0, float("inf")],
-        ["0–10 pp", "10–25 pp", "25–50 pp", ">50 pp"],
-    ),
-}
+_SOLAR_ERROR_COL = "abs_solar_radiation_error_wm2"
+_SOLAR_ERROR_EDGES: list[float] = [float("-inf"), 15.0, 40.0, 80.0, float("inf")]
+_SOLAR_ERROR_LABELS: list[str] = ["0–15 W/m²", "15–40 W/m²", "40–80 W/m²", ">80 W/m²"]
 
 
 def compute_forecast_error_vs_imbalance(
     weather_df: pd.DataFrame,
     filters: FilterState,
-    error_basis: str = "solar_radiation",
 ) -> pd.DataFrame:
-    """Compute daylight mean hourly Shortage, Surplus, and |Simulated Imbalance| across D-1 error tiers."""
-    spec = _FORECAST_ERROR_SPECS.get(error_basis)
-    if spec is None:
-        raise ValueError(f"Unsupported error_basis '{error_basis}'. Expected one of {tuple(_FORECAST_ERROR_SPECS)}.")
-
+    """Compute daylight mean hourly Shortage, Surplus, and |Simulated Imbalance| across D-1 solar error tiers."""
     cols = ["bin_label", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh", "hours_count"]
-    err_col, edges, labels = spec
     daylight = _filter_daylight_weather(weather_df, filters)
     if daylight.empty:
         return pd.DataFrame(columns=cols)
 
     valid = daylight.dropna(
-        subset=[err_col, "simulated_imbalance_mwh", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh"]
+        subset=[_SOLAR_ERROR_COL, "simulated_imbalance_mwh", "shortage_mwh", "surplus_mwh", "abs_imbalance_mwh"]
     ).copy()
     if valid.empty:
         return pd.DataFrame(columns=cols)
 
-    valid["bin_label"] = pd.cut(valid[err_col], bins=edges, labels=labels, ordered=True)
+    valid["bin_label"] = pd.cut(valid[_SOLAR_ERROR_COL], bins=_SOLAR_ERROR_EDGES, labels=_SOLAR_ERROR_LABELS, ordered=True)
     grouped = valid.groupby("bin_label", observed=True, as_index=False).agg(
         shortage_mwh=("shortage_mwh", "mean"),
         surplus_mwh=("surplus_mwh", "mean"),
         abs_imbalance_mwh=("abs_imbalance_mwh", "mean"),
         hours_count=("abs_imbalance_mwh", "count"),
     )
-    grouped = grouped[grouped["hours_count"] > 0].copy()
-    if grouped.empty:
-        return pd.DataFrame(columns=cols)
-
-    grouped["bin_label"] = pd.Categorical(grouped["bin_label"].astype(str), categories=labels, ordered=True)
-    grouped = grouped.sort_values("bin_label").reset_index(drop=True)
-    grouped["bin_label"] = grouped["bin_label"].astype(str)
-    return grouped[cols]
+    return _finalize_binned_profile(grouped, _SOLAR_ERROR_LABELS, cols)
 
 
 def compute_county_exposure_ranking(daily_df: pd.DataFrame, filters: FilterState) -> pd.DataFrame:
@@ -602,38 +613,40 @@ def compute_cost_direction_summary(daily_df: pd.DataFrame, filters: FilterState)
     }
 
 
-def compute_contract_risk_comparison(
-    contract_seg_df: pd.DataFrame,
-    filters: FilterState,
-    daily_df: pd.DataFrame | None = None,
+CONTRACT_RISK_COLUMNS: list[str] = [
+    "contract_type",
+    "total_exposure_eur",
+    "shortage_exposure_eur",
+    "surplus_exposure_eur",
+    "exposure_share_pct",
+    "aug_2022_crisis_exposure_eur",
+    "negative_price_hours_exposure_eur",
+    "solar_export_ratio_pct",
+    "negative_price_available",
+]
+
+
+def aggregate_contract_metrics(
+    source_df: pd.DataFrame,
+    *,
+    multiplier: float = 1.0,
+    has_negative_price: bool | None = None,
 ) -> pd.DataFrame:
-    """Compare Estimated Imbalance Exposure, crisis risk, and Solar Export Ratio across Contract Types."""
-    cols = [
-        "contract_type",
-        "total_exposure_eur",
-        "shortage_exposure_eur",
-        "surplus_exposure_eur",
-        "exposure_share_pct",
-        "aug_2022_crisis_exposure_eur",
-        "negative_price_hours_exposure_eur",
-        "solar_export_ratio_pct",
-        "negative_price_available",
-    ]
-    use_county_daily = filters.county != COUNTY_ALL and daily_df is not None
-    source_df = (
-        filter_daily_summary(daily_df, filters)
-        if use_county_daily
-        else filter_contract_segment(contract_seg_df, filters)
-    )
+    """Aggregate exposure, extreme-price risk, volume, and Solar Export Ratio per Contract Type."""
+    cols = [*CONTRACT_RISK_COLUMNS, "total_production_mwh", "total_consumption_mwh"]
     if source_df.empty:
         return pd.DataFrame(columns=cols)
 
-    mult = float(filters.multiplier)
+    mult = float(multiplier)
     grand_base_total = float(source_df["base_exposure_eur"].sum())
-    has_neg_col = not use_county_daily and "is_negative_price" in source_df.columns
+    neg_available = (
+        ("is_negative_price" in source_df.columns)
+        if has_negative_price is None
+        else bool(has_negative_price and "is_negative_price" in source_df.columns)
+    )
     neg_series = (
         source_df["is_negative_price"].fillna(False)
-        if has_neg_col
+        if neg_available
         else pd.Series(False, index=source_df.index)
     )
     aug_series = source_df["year_month"] == "2022-08"
@@ -643,39 +656,52 @@ def compute_contract_risk_comparison(
     for contract in CONTRACT_TYPE_ORDER:
         if contract not in present_contracts:
             continue
-        ct_mask = source_df["contract_type"] == contract
-        sub = source_df.loc[ct_mask]
+        sub = source_df.loc[source_df["contract_type"] == contract]
         base_total = float(sub["base_exposure_eur"].sum())
-        total_exp = base_total * mult
-        shortage_exp = float(sub["base_shortage_exposure_eur"].sum()) * mult
-        surplus_exp = float(sub["base_surplus_exposure_eur"].sum()) * mult
-        aug_crisis_exp = float(sub.loc[aug_series.loc[sub.index], "base_exposure_eur"].sum()) * mult
-        neg_exp = (
-            float(sub.loc[neg_series.loc[sub.index], "base_exposure_eur"].sum()) * mult
-            if has_neg_col
-            else float("nan")
-        )
-        share_pct = (base_total / grand_base_total) * 100.0 if grand_base_total > 0.0 else 0.0
-        solar_ratio = float(
-            compute_weighted_solar_export_ratio(
-                float(sub["production_mwh"].sum()),
-                float(sub["capacity_kw_hours"].sum()),
-            )
-        )
+        prod = float(sub["production_mwh"].sum())
+        cap = float(sub["capacity_kw_hours"].sum())
+        cons = float(sub["consumption_mwh"].sum()) if "consumption_mwh" in sub.columns else float("nan")
         rows.append(
             {
                 "contract_type": contract,
-                "total_exposure_eur": total_exp,
-                "shortage_exposure_eur": shortage_exp,
-                "surplus_exposure_eur": surplus_exp,
-                "exposure_share_pct": share_pct,
-                "aug_2022_crisis_exposure_eur": aug_crisis_exp,
-                "negative_price_hours_exposure_eur": neg_exp,
-                "solar_export_ratio_pct": solar_ratio,
-                "negative_price_available": has_neg_col,
+                "total_exposure_eur": base_total * mult,
+                "shortage_exposure_eur": float(sub["base_shortage_exposure_eur"].sum()) * mult,
+                "surplus_exposure_eur": float(sub["base_surplus_exposure_eur"].sum()) * mult,
+                "exposure_share_pct": (base_total / grand_base_total) * 100.0 if grand_base_total > 0.0 else 0.0,
+                "aug_2022_crisis_exposure_eur": float(sub.loc[aug_series.loc[sub.index], "base_exposure_eur"].sum())
+                * mult,
+                "negative_price_hours_exposure_eur": (
+                    float(sub.loc[neg_series.loc[sub.index], "base_exposure_eur"].sum()) * mult
+                    if neg_available
+                    else float("nan")
+                ),
+                "solar_export_ratio_pct": float(compute_weighted_solar_export_ratio(prod, cap)),
+                "negative_price_available": neg_available,
+                "total_production_mwh": prod,
+                "total_consumption_mwh": cons,
             }
         )
 
     if not rows:
         return pd.DataFrame(columns=cols)
     return pd.DataFrame(rows, columns=cols)
+
+
+def compute_contract_risk_comparison(
+    contract_seg_df: pd.DataFrame,
+    filters: FilterState,
+    daily_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Compare Estimated Imbalance Exposure, crisis risk, and Solar Export Ratio across Contract Types."""
+    use_county_daily = filters.county != COUNTY_ALL and daily_df is not None
+    source_df = (
+        filter_daily_summary(daily_df, filters)
+        if use_county_daily
+        else filter_contract_segment(contract_seg_df, filters)
+    )
+    agg = aggregate_contract_metrics(
+        source_df,
+        multiplier=filters.multiplier,
+        has_negative_price=not use_county_daily,
+    )
+    return agg[CONTRACT_RISK_COLUMNS].copy()

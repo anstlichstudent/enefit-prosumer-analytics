@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.domain import EVENING_RAMP_HIGH_HOURS, PALETTE, SEASON_ORDER
-from src.formatting import format_eur, format_int, format_mwh, format_pct
+from src.formatting import format_decimal, format_eur, format_int, format_mwh, format_pct
 
 CONTRACT_MODE_TOTAL_CRISIS = "Total Eksposur & Krisis Agu 2022"
 CONTRACT_MODE_NEGATIVE_PRICE = "Eksposur 28 Negative Price Hour"
@@ -382,7 +382,7 @@ def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
                 y=err_df[col],
                 name=label,
                 marker=dict(color=color),
-                text=[format_mwh(v, decimals=2, unit="").strip() for v in err_df[col]],
+                text=[format_decimal(v, decimals=2) for v in err_df[col]],
                 textposition="outside",
                 cliponaxis=False,
                 customdata=list(zip(val_labels, abs_labels, hours_labels)),

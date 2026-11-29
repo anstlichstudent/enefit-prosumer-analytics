@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,18 @@ import pandas as pd
 import streamlit as st
 
 PROCESSED_DIR = Path(__file__).resolve().parent.parent / "data" / "processed"
+
+
+@dataclass(frozen=True)
+class DashboardData:
+    """Bundled processed Parquet tables and single-source-of-truth summary."""
+
+    daily: pd.DataFrame
+    monthly: pd.DataFrame
+    weather: pd.DataFrame
+    market: pd.DataFrame
+    contract_seg: pd.DataFrame
+    summary: dict[str, Any]
 
 
 def _read_parquet(filename: str) -> pd.DataFrame:
@@ -51,3 +64,15 @@ def load_hourly_contract_segment() -> pd.DataFrame:
 def load_pipeline_summary() -> dict[str, Any]:
     """Load single-source-of-truth pipeline summary JSON."""
     return json.loads((PROCESSED_DIR / "pipeline_summary.json").read_text(encoding="utf-8"))
+
+
+def load_dashboard_data() -> DashboardData:
+    """Load all cached processed tables and single-source-of-truth summary."""
+    return DashboardData(
+        daily=load_daily_unit_summary(),
+        monthly=load_monthly_hourly_profile(),
+        weather=load_hourly_county_weather(),
+        market=load_hourly_market_context(),
+        contract_seg=load_hourly_contract_segment(),
+        summary=load_pipeline_summary(),
+    )

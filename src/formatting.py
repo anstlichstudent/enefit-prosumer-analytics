@@ -66,12 +66,19 @@ def format_eur(value: float | int | None, compact: bool = False, decimals: int |
     return f"{sign}€{_format_id_number(abs_val, dec)}"
 
 
-def format_mwh(value: float | int | None, decimals: int = 2, unit: str = "MWh") -> str:
-    """Format energy or ramp quantities with consistent unit suffix."""
+def format_decimal(value: float | int | None, decimals: int = 2, unit: str = "") -> str:
+    """Format a scalar quantity in Indonesian decimal notation with an optional unit suffix."""
     if _is_missing(value):
         return "—"
     sign, abs_val = _split_sign(value)
-    return f"{sign}{_format_id_number(abs_val, decimals)} {unit}"
+    formatted = f"{sign}{_format_id_number(abs_val, decimals)}"
+    unit_clean = unit.strip()
+    return f"{formatted} {unit_clean}" if unit_clean else formatted
+
+
+def format_mwh(value: float | int | None, decimals: int = 2, unit: str = "MWh") -> str:
+    """Format energy or ramp quantities with consistent unit suffix."""
+    return format_decimal(value, decimals=decimals, unit=unit)
 
 
 def format_pct(value: float | int | None, decimals: int = 2) -> str:
@@ -84,10 +91,7 @@ def format_pct(value: float | int | None, decimals: int = 2) -> str:
 
 def format_price(value: float | int | None, decimals: int = 2) -> str:
     """Format electricity price values in EUR/MWh."""
-    if _is_missing(value):
-        return "—"
-    sign, abs_val = _split_sign(value)
-    return f"{sign}{_format_id_number(abs_val, decimals)} EUR/MWh"
+    return format_decimal(value, decimals=decimals, unit="EUR/MWh")
 
 
 def format_int(value: float | int | None) -> str:
