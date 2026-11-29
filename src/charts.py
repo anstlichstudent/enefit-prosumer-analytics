@@ -30,26 +30,28 @@ def _apply_clean_layout(
     yaxis_title: str,
     *,
     xaxis_title: str = "",
-    height: int = 380,
+    height: int = 330,
+    top_margin: int = 72,
 ) -> go.Figure:
     """Apply consistent Light-mode layout, crisp typography, and horizontal top legend."""
     fig.update_layout(
         template="plotly_white",
-        title=dict(text=title, font=dict(size=14, color="#0F172A"), x=0.0, xanchor="left", y=0.95, yanchor="top"),
+        title=dict(text=title, font=dict(size=13, color="#0F172A"), x=0.0, xanchor="left", y=0.97, yanchor="top"),
         height=height,
-        margin=dict(l=16, r=16, t=92, b=24),
+        margin=dict(l=16, r=16, t=top_margin, b=26),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="#FFFFFF",
-        font=dict(family="sans-serif", size=12, color="#0F172A"),
+        font=dict(family="sans-serif", size=11, color="#0F172A"),
         hovermode="x unified",
         legend=dict(
             orientation="h",
             yanchor="bottom",
-            y=1.01,
+            y=1.02,
             xanchor="left",
             x=0.0,
             traceorder="normal",
             bgcolor="rgba(255,255,255,0.85)",
+            font=dict(size=11),
         ),
         xaxis=dict(title=xaxis_title, showgrid=True, gridcolor="#F1F5F9", zeroline=False),
         yaxis=dict(title=yaxis_title, showgrid=True, gridcolor="#E2E8F0", zeroline=False),
@@ -215,7 +217,8 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
         title=title,
         yaxis_title="EUR / MWh",
         xaxis_title="Tanggal",
-        height=400,
+        height=345,
+        top_margin=64,
     )
     fig.update_yaxes(range=[y_min - 25.0, max(y_max * 1.24, 100.0)])
     return fig
@@ -268,7 +271,8 @@ def build_duck_curve_chart(profile_df: pd.DataFrame, title: str = "Profil Duck C
         title=title,
         yaxis_title="Rata-rata MWh / Hari",
         xaxis_title="Jam (Waktu Estonia)",
-        height=390,
+        height=320,
+        top_margin=66,
     )
 
 
@@ -307,7 +311,8 @@ def build_duck_comparison_chart(
         title=title,
         yaxis_title="Rata-rata Net Load (MWh / Hari)",
         xaxis_title="Jam (Waktu Estonia)",
-        height=390,
+        height=320,
+        top_margin=66,
     )
 
 
@@ -349,7 +354,8 @@ def build_weather_factor_chart(factor_df: pd.DataFrame, factor_label: str) -> go
         title=title,
         yaxis_title="Solar Export Ratio (%)",
         xaxis_title=factor_label,
-        height=390,
+        height=320,
+        top_margin=56,
     )
     fig.update_layout(showlegend=False, hovermode="closest")
     return fig
@@ -395,7 +401,8 @@ def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
         title=title,
         yaxis_title="Rata-rata MWh / Jam per County",
         xaxis_title="Besaran |Weather Forecast Error| D-1",
-        height=390,
+        height=320,
+        top_margin=74,
     )
     fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
     return fig
@@ -465,13 +472,14 @@ def build_county_exposure_chart(county_df: pd.DataFrame, multiplier: float = 1.0
         title=title,
         yaxis_title="",
         xaxis_title="Estimated Imbalance Exposure (EUR)",
-        height=470,
+        height=355,
+        top_margin=70,
     )
     fig.update_layout(
         barmode="stack",
         hovermode="closest",
-        margin=dict(l=16, r=28, t=78, b=28),
-        yaxis=dict(autorange="reversed", showgrid=False),
+        margin=dict(l=16, r=28, t=70, b=24),
+        yaxis=dict(autorange="reversed", showgrid=False, tickfont=dict(size=10.5)),
         xaxis=dict(range=[0.0, max(max_total * 1.24, 1.0)], showgrid=True, gridcolor="#E2E8F0"),
     )
     return fig
@@ -539,7 +547,8 @@ def build_contract_risk_chart(
             title=title,
             yaxis_title="Estimated Imbalance Exposure (EUR)",
             xaxis_title="Contract Type",
-            height=470,
+            height=355,
+            top_margin=62,
         )
         fig.update_layout(showlegend=False, hovermode="closest")
         return fig
@@ -596,7 +605,8 @@ def build_contract_risk_chart(
         title=title,
         yaxis_title="Estimated Imbalance Exposure (EUR)",
         xaxis_title="Contract Type",
-        height=470,
+        height=355,
+        top_margin=70,
     )
     fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
     return fig

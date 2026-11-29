@@ -63,16 +63,37 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .block-container {
-        padding-top: 1.4rem;
-        padding-bottom: 2.5rem;
+    [data-testid="stHeader"] {
+        height: 2.4rem;
+        background: transparent;
+    }
+    .block-container,
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 2.25rem !important;
+        padding-bottom: 2.0rem !important;
+    }
+    [data-testid="stMainBlockContainer"] h1 {
+        font-size: 1.75rem !important;
+        padding-top: 0 !important;
+        padding-bottom: 0.1rem !important;
+        margin-bottom: 0 !important;
+        line-height: 1.2 !important;
+    }
+    [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {
+        gap: 0.55rem;
+    }
+    section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+        padding-top: 1.25rem;
+    }
+    section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+        gap: 0.5rem;
     }
     div[data-testid="stMetric"] {
         background-color: #F8FAFC;
         border: 1px solid #E2E8F0;
         border-radius: 10px;
-        padding: 12px 14px;
-        min-height: 144px;
+        padding: 9px 12px;
+        min-height: 92px;
         height: 100%;
     }
     [data-testid="stMetricLabel"],
@@ -81,12 +102,12 @@ st.markdown(
         white-space: normal !important;
         overflow: visible !important;
         text-overflow: unset !important;
-        line-height: 1.25;
-        font-size: 0.84rem;
+        line-height: 1.2;
+        font-size: 0.78rem;
     }
     div[data-testid="stMetricValue"] {
-        font-size: 1.26rem;
-        line-height: 1.25;
+        font-size: 1.18rem;
+        line-height: 1.2;
     }
     div[data-testid="stMetricValue"] > div {
         white-space: normal !important;
@@ -95,7 +116,10 @@ st.markdown(
         overflow-wrap: anywhere;
     }
     div[data-testid="stMetricDelta"] {
-        font-size: 0.78rem;
+        font-size: 0.74rem;
+    }
+    div[data-testid="stMetricDelta"] svg {
+        display: none !important;
     }
     div[data-testid="stMetricDelta"] > div,
     div[data-testid="stMetricDelta"] p {
@@ -110,8 +134,8 @@ st.markdown(
         border-radius: 8px;
         padding: 14px 18px;
         color: #0F172A;
-        margin-top: 0.75rem;
-        margin-bottom: 0.75rem;
+        margin-top: 0.5rem;
+        margin-bottom: 0.5rem;
         line-height: 1.55;
     }
     .caveat-box {
@@ -122,7 +146,7 @@ st.markdown(
         padding: 14px 18px;
         color: #1E293B;
         margin-top: 0.5rem;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.5rem;
         line-height: 1.55;
         font-size: 0.92rem;
     }
@@ -130,10 +154,13 @@ st.markdown(
         background-color: #F1F5F9;
         border: 1px solid #CBD5E1;
         border-radius: 6px;
-        padding: 6px 12px;
-        font-size: 0.85rem;
+        padding: 4px 10px;
+        font-size: 0.74rem;
         color: #334155;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.25rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     </style>
     """,
@@ -466,22 +493,24 @@ def _render_weather_tab(
         )
 
     scope_label = f"County {filters.county}" if filters.county != COUNTY_ALL else "15 County daratan (UNKNOWN dikecualikan)"
-    st.caption(
-        f"Jendela jam siang: 06:00–20:00 · Cakupan: {scope_label} · "
-        f"{format_int(weather_kpis['daylight_hours_count'])} observasi jam-county."
-    )
-    if filters.customer_segment != SEGMENT_ALL or filters.contract_type != CONTRACT_ALL:
-        st.caption(
-            "Catatan filter: Data cuaca historis & ramalan D-1 pada Tab 3 dihitung pada tingkat portofolio County "
-            "(tidak terpecah per Customer Segment maupun Contract Type)."
+    ctrl_col, info_col = st.columns([1.3, 2.7], vertical_alignment="bottom")
+    with ctrl_col:
+        selected_factor = st.selectbox(
+            "Pilih Faktor Cuaca Inti",
+            options=list(WEATHER_FACTORS),
+            index=0,
+            key="weather_factor_select",
         )
-
-    selected_factor = st.selectbox(
-        "Pilih Faktor Cuaca Inti",
-        options=list(WEATHER_FACTORS),
-        index=0,
-        key="weather_factor_select",
-    )
+    with info_col:
+        st.caption(
+            f"Jendela jam siang: 06:00–20:00 · Cakupan: {scope_label} · "
+            f"{format_int(weather_kpis['daylight_hours_count'])} observasi jam-county."
+        )
+        if filters.customer_segment != SEGMENT_ALL or filters.contract_type != CONTRACT_ALL:
+            st.caption(
+                "Catatan filter: Data cuaca historis & ramalan D-1 pada Tab 3 dihitung pada tingkat portofolio County "
+                "(tidak terpecah per Customer Segment maupun Contract Type)."
+            )
 
     factor_df = compute_weather_factor_profile(weather_df, filters, selected_factor)
     err_df = compute_forecast_error_vs_imbalance(weather_df, filters, error_basis="solar_radiation")
@@ -578,21 +607,6 @@ def _render_cost_contract_tab(
             delta_color="off",
         )
 
-    st.markdown(
-        f"""
-        <div class="caveat-box">
-          <strong>Catatan Transparansi Simulasi Biaya</strong><br/>
-          • Angka pada tab ini merupakan <strong>simulasi berbasis Day-Ahead Price</strong> dengan rumus
-          <code>|Simulated Imbalance| × |Day-Ahead Price| × {filters.multiplier:.1f}x</code> (baseline <code>t − 24 jam</code>),
-          <strong>bukan</strong> tarif penalti resmi TSO maupun tagihan aktual Enefit.<br/>
-          • <strong>County</strong> berkode <code>UNKNOWN</code> (<code>1,35%</code> eksposur nasional pada segmen <em>Business</em> + <em>Spot</em>)
-          tetap masuk dalam total nasional &amp; perbandingan <strong>Contract Type</strong> di atas saat <code>County: Semua (Nasional)</code>,
-          tetapi dikecualikan dari grafik peringkat 15 <strong>County</strong> daratan.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
     contract_mode = st.radio(
         "Pilih sudut pandang risiko Contract Type:",
         options=[CONTRACT_MODE_TOTAL_CRISIS, CONTRACT_MODE_NEGATIVE_PRICE],
@@ -618,6 +632,21 @@ def _render_cost_contract_tab(
             "sudah disaring khusus untuk County ini, sedangkan rincian jam-per-jam 28 Negative Price Hour hanya tersedia "
             "pada skala nasional (County: Semua (Nasional))."
         )
+
+    st.markdown(
+        f"""
+        <div class="caveat-box">
+          <strong>Catatan Transparansi Simulasi Biaya</strong><br/>
+          • Angka pada tab ini merupakan <strong>simulasi berbasis Day-Ahead Price</strong> dengan rumus
+          <code>|Simulated Imbalance| × |Day-Ahead Price| × {filters.multiplier:.1f}x</code> (baseline <code>t − 24 jam</code>),
+          <strong>bukan</strong> tarif penalti resmi TSO maupun tagihan aktual Enefit.<br/>
+          • <strong>County</strong> berkode <code>UNKNOWN</code> (<code>1,35%</code> eksposur nasional pada segmen <em>Business</em> + <em>Spot</em>)
+          tetap masuk dalam total nasional &amp; perbandingan <strong>Contract Type</strong> di atas saat <code>County: Semua (Nasional)</code>,
+          tetapi dikecualikan dari grafik peringkat 15 <strong>County</strong> daratan.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     if not contract_df.empty:
         with st.expander("Lihat tabel angka detail per Contract Type", expanded=False):
@@ -672,7 +701,7 @@ def main() -> None:
 
     st.title("Enefit Prosumer Analytics")
     st.caption(
-        "Analisis perilaku Prosumer panel surya Estonia, dinamika Duck Curve, pengaruh cuaca, "
+        "Perilaku Prosumer surya Estonia, dinamika Duck Curve, faktor cuaca, "
         "dan simulasi Estimated Imbalance Exposure (1 Sep 2021 – 29 Mei 2023)."
     )
 
