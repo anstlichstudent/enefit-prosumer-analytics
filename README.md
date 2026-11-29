@@ -2,12 +2,6 @@
 
 Dashboard interaktif dan laporan temuan bisnis yang memetakan perilaku pelanggan panel surya (**Prosumer**) di Estonia, pembentukan **Duck Curve**, sensitivitas cuaca & **Weather Forecast Error** D-1, serta simulasi **Estimated Imbalance Exposure** berbasis **Day-Ahead Price** (`1 Sep 2021 – 29 Mei 2023`, `636` hari bersih).
 
-> **Tautan Dashboard Live (Streamlit Community Cloud):**
-> [`https://enefit-prosumer-analytics.streamlit.app`](https://enefit-prosumer-analytics.streamlit.app) *(Placeholder — tautan demo live diperbarui setelah deploy ke Streamlit Community Cloud)*.
->
-> *Catatan akses:* Aplikasi berjalan di paket gratis Streamlit Community Cloud. Jika tautan lama tidak dibuka, cukup klik tombol **Wake up** dan tunggu sekitar **15–30 detik** hingga server kembali aktif.
-
----
 
 ## Ringkasan Eksekutif (30 Detik)
 
