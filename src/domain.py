@@ -43,18 +43,18 @@ EVENING_RAMP_HIGH_HOURS: tuple[int, int] = (17, 22)
 DAYLIGHT_HOURS: tuple[int, int] = (6, 20)
 
 PALETTE: dict[str, str] = {
-    "net_load": "#2563EB",
-    "surplus": "#2563EB",
-    "production": "#16A34A",
-    "solar_export_ratio": "#16A34A",
-    "consumption": "#EA580C",
-    "shortage": "#EA580C",
-    "crisis_peak": "#DC2626",
-    "day_ahead_price": "#D97706",
-    "evening_ramp_shade": "rgba(217, 119, 6, 0.14)",
-    "gas_price": "#64748B",
-    "negative_price": "#0D9488",
-    "forecast_error": "#7C3AED",
+    "net_load": "#466CF3",
+    "surplus": "#466CF3",
+    "production": "#737200",
+    "solar_export_ratio": "#E6E51E",
+    "consumption": "#D9532F",
+    "shortage": "#F34646",
+    "crisis_peak": "#F34646",
+    "day_ahead_price": "#000000",
+    "evening_ramp_shade": "rgba(230, 229, 30, 0.24)",
+    "gas_price": "#525252",
+    "negative_price": "#466CF3",
+    "forecast_error": "#000000",
 }
 
 

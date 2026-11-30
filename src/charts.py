@@ -1,4 +1,4 @@
-"""Plotly chart builders for Enefit Prosumer Analytics (Light mode + domain PALETTE)."""
+"""Plotly chart builders for Enefit Prosumer Analytics (DESIGN.md sketchpad light palette)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,13 @@ CONTRACT_MODE_NEGATIVE_PRICE = "Eksposur 28 Negative Price Hour"
 
 _HOUR_TICK_VALS = [0, 3, 6, 9, 12, 15, 18, 21]
 _HOUR_TICK_TEXT = [f"{h:02d}:00" for h in _HOUR_TICK_VALS]
+
+_FONT_BODY = "Inter, system-ui, -apple-system, Segoe UI, sans-serif"
+_FONT_HEADING = "Poppins, Inter, system-ui, -apple-system, sans-serif"
+_INK_PRIMARY = "#000000"
+_INK_MUTED = "#525252"
+_GRID_HAIRLINE = "#E6E6E6"
+_REF_LINE = "#767676"
 
 _COMPARISON_COLORS: dict[str, str] = {
     "Residential": PALETTE["production"],
@@ -30,19 +37,31 @@ def _apply_clean_layout(
     yaxis_title: str,
     *,
     xaxis_title: str = "",
-    height: int = 330,
-    top_margin: int = 72,
+    height: int = 335,
+    top_margin: int = 76,
 ) -> go.Figure:
-    """Apply consistent Light-mode layout, crisp typography, and horizontal top legend."""
+    """Apply consistent Paper White sketchpad layout, Poppins/Inter typography, and high-contrast ink."""
     fig.update_layout(
         template="plotly_white",
-        title=dict(text=title, font=dict(size=13, color="#0F172A"), x=0.0, xanchor="left", y=0.97, yanchor="top"),
+        title=dict(
+            text=title,
+            font=dict(family=_FONT_HEADING, size=13.5, color=_INK_PRIMARY),
+            x=0.0,
+            xanchor="left",
+            y=0.95,
+            yanchor="top",
+        ),
         height=height,
-        margin=dict(l=16, r=16, t=top_margin, b=26),
-        paper_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=18, r=36, t=top_margin + 12, b=30),
+        paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        font=dict(family="sans-serif", size=11, color="#0F172A"),
+        font=dict(family=_FONT_BODY, size=11.5, color=_INK_PRIMARY),
         hovermode="x unified",
+        hoverlabel=dict(
+            bgcolor=_INK_PRIMARY,
+            bordercolor=_INK_PRIMARY,
+            font=dict(family=_FONT_BODY, size=12, color="#FFFFFF"),
+        ),
         legend=dict(
             orientation="h",
             yanchor="bottom",
@@ -50,17 +69,31 @@ def _apply_clean_layout(
             xanchor="left",
             x=0.0,
             traceorder="normal",
-            bgcolor="rgba(255,255,255,0.85)",
-            font=dict(size=11),
+            bgcolor="rgba(255,255,255,0.92)",
+            font=dict(family=_FONT_BODY, size=11.5, color=_INK_PRIMARY),
         ),
-        xaxis=dict(title=xaxis_title, showgrid=True, gridcolor="#F1F5F9", zeroline=False),
-        yaxis=dict(title=yaxis_title, showgrid=True, gridcolor="#E2E8F0", zeroline=False),
+        xaxis=dict(
+            title=dict(text=xaxis_title, font=dict(color=_INK_PRIMARY, size=11.5)),
+            tickfont=dict(color=_INK_PRIMARY, size=11),
+            showgrid=True,
+            gridcolor=_GRID_HAIRLINE,
+            zeroline=False,
+            automargin=True,
+        ),
+        yaxis=dict(
+            title=dict(text=yaxis_title, font=dict(color=_INK_PRIMARY, size=11.5)),
+            tickfont=dict(color=_INK_PRIMARY, size=11),
+            showgrid=True,
+            gridcolor=_GRID_HAIRLINE,
+            zeroline=False,
+            automargin=True,
+        ),
     )
     return fig
 
 
 def _empty_figure(title: str, message: str = "Tidak ada data untuk kombinasi filter ini.") -> go.Figure:
-    """Return an empty Light-mode Plotly figure with an explanatory message."""
+    """Return an empty Paper White Plotly figure with a readable explanatory message."""
     fig = go.Figure()
     fig.add_annotation(
         text=message,
@@ -69,26 +102,26 @@ def _empty_figure(title: str, message: str = "Tidak ada data untuk kombinasi fil
         x=0.5,
         y=0.5,
         showarrow=False,
-        font=dict(size=13, color="#64748B"),
+        font=dict(family=_FONT_BODY, size=13, color=_INK_MUTED),
     )
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
-    return _apply_clean_layout(fig, title=title, yaxis_title="", height=320)
+    return _apply_clean_layout(fig, title=title, yaxis_title="", height=325)
 
 
 def _add_duck_curve_guides(fig: go.Figure) -> None:
-    """Add Evening Ramp 17:00-22:00 shading, y=0 reference line, and 24-hour axis ticks."""
+    """Add Evening Ramp 17:00-22:00 highlighter shading, y=0 reference line, and 24-hour axis ticks."""
     ramp_lo, ramp_hi = EVENING_RAMP_HIGH_HOURS
     fig.add_vrect(
         x0=ramp_lo,
         x1=ramp_hi,
         fillcolor=PALETTE["evening_ramp_shade"],
         line_width=0,
-        annotation_text="Evening Ramp<br>17:00–22:00",
+        annotation_text="<b>Evening Ramp</b><br>17:00–22:00",
         annotation_position="top",
-        annotation_font=dict(size=10, color="#92400E"),
+        annotation_font=dict(family=_FONT_BODY, size=10.5, color=_INK_PRIMARY),
     )
-    fig.add_hline(y=0, line_dash="dot", line_color="#94A3B8", line_width=1.2)
+    fig.add_hline(y=0, line_dash="dot", line_color=_REF_LINE, line_width=1.3)
     fig.update_xaxes(
         tickmode="array",
         tickvals=_HOUR_TICK_VALS,
@@ -107,7 +140,7 @@ def _reindex_daily_with_gaps(daily_df: pd.DataFrame) -> pd.DataFrame:
 
 def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> go.Figure:
     """Build daily Day-Ahead Price trend with 4.000 EUR/MWh peak, Negative Price Hours, and optional gas."""
-    title = "Tren Day-Ahead Price Harian (Median & Titik Ekstrem)"
+    title = "Tren Day-Ahead Price Harian<br><sup>Median harian & titik ekstrem</sup>"
     if market_df.empty:
         return _empty_figure(title)
 
@@ -133,7 +166,7 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
             name="Day-Ahead Price (Median Harian)",
             mode="lines",
             connectgaps=False,
-            line=dict(color=PALETTE["day_ahead_price"], width=2.2),
+            line=dict(color=PALETTE["day_ahead_price"], width=2.4),
             hovertemplate="Tanggal: %{x|%d %b %Y}<br>Median: %{y:,.2f} EUR/MWh<extra></extra>",
         )
     )
@@ -146,7 +179,7 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
                 name="Harga Gas Acuan (Mid)",
                 mode="lines",
                 connectgaps=False,
-                line=dict(color=PALETTE["gas_price"], width=1.8, dash="dash"),
+                line=dict(color=PALETTE["gas_price"], width=1.9, dash="dash"),
                 hovertemplate="Tanggal: %{x|%d %b %Y}<br>Harga Gas: %{y:,.2f} EUR/MWh<extra></extra>",
             )
         )
@@ -159,7 +192,12 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
                 y=neg_days["min_price"],
                 name="Negative Price Hour (Min Harian)",
                 mode="markers",
-                marker=dict(color=PALETTE["negative_price"], size=8, symbol="circle"),
+                marker=dict(
+                    color=PALETTE["negative_price"],
+                    size=8.5,
+                    symbol="circle",
+                    line=dict(color=_INK_PRIMARY, width=1.0),
+                ),
                 customdata=neg_days["neg_hours"],
                 hovertemplate=(
                     "Tanggal: %{x|%d %b %Y}<br>"
@@ -179,9 +217,9 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
                 mode="markers",
                 marker=dict(
                     color=PALETTE["crisis_peak"],
-                    size=11,
+                    size=11.5,
                     symbol="diamond",
-                    line=dict(color="#FFFFFF", width=1.5),
+                    line=dict(color=_INK_PRIMARY, width=1.5),
                 ),
                 customdata=crisis_days["max_price"],
                 hovertemplate=(
@@ -195,19 +233,20 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
         fig.add_annotation(
             x=peak_row["date"],
             y=float(peak_row["median_price"]),
-            text="Puncak krisis 17 Agu 2022<br>4.000 EUR/MWh (jam 17:00)",
+            text="<b>Puncak krisis 17 Agu 2022</b><br>4.000 EUR/MWh (jam 17:00)",
             showarrow=True,
             arrowhead=2,
-            arrowcolor=PALETTE["crisis_peak"],
-            ax=-50,
-            ay=-28,
-            bgcolor="#FEF2F2",
+            arrowcolor=_INK_PRIMARY,
+            ax=-52,
+            ay=-30,
+            bgcolor="#FFFFFF",
             bordercolor=PALETTE["crisis_peak"],
-            borderwidth=1,
-            font=dict(size=11, color="#991B1B"),
+            borderwidth=2,
+            borderpad=6,
+            font=dict(family=_FONT_BODY, size=11, color=_INK_PRIMARY),
         )
 
-    fig.add_hline(y=0, line_dash="dot", line_color="#94A3B8", line_width=1.1)
+    fig.add_hline(y=0, line_dash="dot", line_color=_REF_LINE, line_width=1.2)
     y_max = float(daily["median_price"].max())
     if show_gas and daily["gas_price"].notna().any():
         y_max = max(y_max, float(daily["gas_price"].max()))
@@ -217,9 +256,10 @@ def build_price_trend_chart(market_df: pd.DataFrame, show_gas: bool = False) -> 
         title=title,
         yaxis_title="EUR / MWh",
         xaxis_title="Tanggal",
-        height=345,
-        top_margin=64,
+        height=385,
+        top_margin=100,
     )
+    fig.update_layout(margin=dict(l=18, r=52, t=112, b=30))
     fig.update_yaxes(range=[y_min - 25.0, max(y_max * 1.24, 100.0)])
     return fig
 
@@ -237,8 +277,8 @@ def build_duck_curve_chart(profile_df: pd.DataFrame, title: str = "Profil Duck C
             y=ordered["consumption_mwh"],
             name="Consumption",
             mode="lines+markers",
-            line=dict(color=PALETTE["consumption"], width=2.2, dash="dash"),
-            marker=dict(size=5),
+            line=dict(color=PALETTE["consumption"], width=2.4, dash="dash"),
+            marker=dict(size=5.5),
             hovertemplate="Jam %{x:02d}:00<br>Consumption: %{y:,.2f} MWh<extra></extra>",
         )
     )
@@ -248,8 +288,8 @@ def build_duck_curve_chart(profile_df: pd.DataFrame, title: str = "Profil Duck C
             y=ordered["production_mwh"],
             name="Production",
             mode="lines+markers",
-            line=dict(color=PALETTE["production"], width=2.2),
-            marker=dict(size=5),
+            line=dict(color=PALETTE["production"], width=2.4),
+            marker=dict(size=5.5),
             hovertemplate="Jam %{x:02d}:00<br>Production: %{y:,.2f} MWh<extra></extra>",
         )
     )
@@ -259,21 +299,39 @@ def build_duck_curve_chart(profile_df: pd.DataFrame, title: str = "Profil Duck C
             y=ordered["net_load_mwh"],
             name="Net Load",
             mode="lines+markers",
-            line=dict(color=PALETTE["net_load"], width=3.2),
-            marker=dict(size=6),
+            line=dict(color=PALETTE["net_load"], width=3.4),
+            marker=dict(size=6.5),
             hovertemplate="Jam %{x:02d}:00<br>Net Load: %{y:,.2f} MWh<extra></extra>",
         )
     )
 
+    y_max = float(
+        max(
+            ordered["consumption_mwh"].max(),
+            ordered["production_mwh"].max(),
+            ordered["net_load_mwh"].max(),
+        )
+    )
+    y_min = float(
+        min(
+            0.0,
+            ordered["consumption_mwh"].min(),
+            ordered["production_mwh"].min(),
+            ordered["net_load_mwh"].min(),
+        )
+    )
+    span = max(y_max - y_min, 10.0)
     _add_duck_curve_guides(fig)
-    return _apply_clean_layout(
+    _apply_clean_layout(
         fig,
         title=title,
         yaxis_title="Rata-rata MWh / Hari",
         xaxis_title="Jam (Waktu Estonia)",
-        height=320,
-        top_margin=66,
+        height=335,
+        top_margin=78,
     )
+    fig.update_yaxes(range=[y_min - span * 0.08, y_max + span * 0.28])
+    return fig
 
 
 def build_duck_comparison_chart(
@@ -281,7 +339,7 @@ def build_duck_comparison_chart(
     group_label: str = "Customer Segment",
 ) -> go.Figure:
     """Build multi-line 24-hour Net Load comparison across Customer Segments or Estonian Seasons."""
-    title = f"Perbandingan Net Load 24 Jam per {group_label}"
+    title = f"Perbandingan Net Load 24 Jam<br><sup>Per {group_label}</sup>"
     if comp_df.empty:
         return _empty_figure(title)
 
@@ -300,25 +358,30 @@ def build_duck_comparison_chart(
                 name=group_name,
                 mode="lines+markers",
                 line=dict(color=color, width=2.8),
-                marker=dict(size=5),
+                marker=dict(size=5.5),
                 hovertemplate=f"{group_name} (Jam %{{x:02d}}:00)<br>Net Load: %{{y:,.2f}} MWh<extra></extra>",
             )
         )
 
+    y_max = float(comp_df["net_load_mwh"].max())
+    y_min = float(min(0.0, comp_df["net_load_mwh"].min()))
+    span = max(y_max - y_min, 10.0)
     _add_duck_curve_guides(fig)
-    return _apply_clean_layout(
+    _apply_clean_layout(
         fig,
         title=title,
         yaxis_title="Rata-rata Net Load (MWh / Hari)",
         xaxis_title="Jam (Waktu Estonia)",
-        height=320,
-        top_margin=66,
+        height=335,
+        top_margin=78,
     )
+    fig.update_yaxes(range=[y_min - span * 0.08, y_max + span * 0.28])
+    return fig
 
 
 def build_weather_factor_chart(factor_df: pd.DataFrame, factor_label: str) -> go.Figure:
     """Build column chart of capacity-weighted Solar Export Ratio (%) across weather factor bins."""
-    title = f"Pengaruh {factor_label} vs Solar Export Ratio<br><sup>Jam siang 06:00–20:00 · 15 County daratan</sup>"
+    title = f"Pengaruh {factor_label}<br><sup>vs Solar Export Ratio · Jam siang 06:00–20:00 · 15 County</sup>"
     if factor_df.empty:
         return _empty_figure(title)
 
@@ -333,9 +396,13 @@ def build_weather_factor_chart(factor_df: pd.DataFrame, factor_label: str) -> go
                 x=factor_df["bin_label"],
                 y=factor_df["solar_export_ratio_pct"],
                 name="Solar Export Ratio",
-                marker=dict(color=PALETTE["solar_export_ratio"]),
+                marker=dict(
+                    color=PALETTE["solar_export_ratio"],
+                    line=dict(color=_INK_PRIMARY, width=1.5),
+                ),
                 text=pct_labels,
                 textposition="outside",
+                textfont=dict(family=_FONT_BODY, size=11, color=_INK_PRIMARY),
                 cliponaxis=False,
                 customdata=customdata,
                 hovertemplate=(
@@ -348,22 +415,22 @@ def build_weather_factor_chart(factor_df: pd.DataFrame, factor_label: str) -> go
         ]
     )
     max_val = float(factor_df["solar_export_ratio_pct"].max())
-    fig.update_yaxes(range=[0.0, max(max_val * 1.22, 1.0)])
+    fig.update_yaxes(range=[0.0, max(max_val * 1.24, 1.0)])
     _apply_clean_layout(
         fig,
         title=title,
         yaxis_title="Solar Export Ratio (%)",
         xaxis_title=factor_label,
-        height=320,
-        top_margin=56,
+        height=330,
+        top_margin=62,
     )
-    fig.update_layout(showlegend=False, hovermode="closest")
+    fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=18, r=52, t=68, b=36))
     return fig
 
 
 def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
     """Build grouped bar chart of mean hourly Shortage vs Surplus across Weather Forecast Error bins."""
-    title = "Weather Forecast Error D-1 vs Simulated Imbalance<br><sup>Jam siang 06:00–20:00 · Rata-rata per County</sup>"
+    title = "Forecast Error D-1 vs Imbalance<br><sup>Jam siang 06:00–20:00 · Rata-rata per County</sup>"
     if err_df.empty:
         return _empty_figure(title)
 
@@ -381,9 +448,10 @@ def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
                 x=err_df["bin_label"],
                 y=err_df[col],
                 name=label,
-                marker=dict(color=color),
+                marker=dict(color=color, line=dict(color=_INK_PRIMARY, width=1.0)),
                 text=[format_decimal(v, decimals=2) for v in err_df[col]],
                 textposition="outside",
+                textfont=dict(family=_FONT_BODY, size=10.5, color=_INK_PRIMARY),
                 cliponaxis=False,
                 customdata=list(zip(val_labels, abs_labels, hours_labels)),
                 hovertemplate=(
@@ -401,10 +469,10 @@ def build_forecast_error_imbalance_chart(err_df: pd.DataFrame) -> go.Figure:
         title=title,
         yaxis_title="Rata-rata MWh / Jam per County",
         xaxis_title="Besaran |Weather Forecast Error| D-1",
-        height=320,
-        top_margin=74,
+        height=330,
+        top_margin=78,
     )
-    fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
+    fig.update_layout(barmode="group", bargap=0.22, bargroupgap=0.12)
     return fig
 
 
@@ -443,7 +511,7 @@ def build_county_exposure_chart(county_df: pd.DataFrame, multiplier: float = 1.0
                 x=known[col],
                 name=label,
                 orientation="h",
-                marker=dict(color=color),
+                marker=dict(color=color, line=dict(color="#FFFFFF", width=0.8)),
                 customdata=customdata,
                 hovertemplate=(
                     "<b>%{y}</b><br>"
@@ -463,7 +531,7 @@ def build_county_exposure_chart(county_df: pd.DataFrame, multiplier: float = 1.0
             xanchor="left",
             xshift=6,
             showarrow=False,
-            font=dict(size=11, color="#334155"),
+            font=dict(family=_FONT_BODY, size=11, color=_INK_PRIMARY),
         )
 
     max_total = float(known["total_exposure_eur"].max())
@@ -472,15 +540,15 @@ def build_county_exposure_chart(county_df: pd.DataFrame, multiplier: float = 1.0
         title=title,
         yaxis_title="",
         xaxis_title="Estimated Imbalance Exposure (EUR)",
-        height=355,
-        top_margin=70,
+        height=370,
+        top_margin=74,
     )
     fig.update_layout(
         barmode="stack",
         hovermode="closest",
-        margin=dict(l=16, r=28, t=70, b=24),
-        yaxis=dict(autorange="reversed", showgrid=False, tickfont=dict(size=10.5)),
-        xaxis=dict(range=[0.0, max(max_total * 1.24, 1.0)], showgrid=True, gridcolor="#E2E8F0"),
+        margin=dict(l=18, r=32, t=74, b=28),
+        yaxis=dict(autorange="reversed", showgrid=False, tickfont=dict(size=11, color=_INK_PRIMARY)),
+        xaxis=dict(range=[0.0, max(max_total * 1.26, 1.0)], showgrid=True, gridcolor=_GRID_HAIRLINE),
     )
     return fig
 
@@ -499,8 +567,8 @@ def build_contract_risk_chart(
 
     if metric_mode == CONTRACT_MODE_NEGATIVE_PRICE:
         title = (
-            f"Eksposur 28 Negative Price Hour ({multiplier:.1f}x)"
-            "<br><sup>Perbandingan antar Contract Type</sup>"
+            f"28 Negative Price Hour ({multiplier:.1f}x)"
+            "<br><sup>Eksposur per Contract Type</sup>"
         )
         if contract_df.empty:
             return _empty_figure(title)
@@ -526,9 +594,13 @@ def build_contract_risk_chart(
                     x=contract_df["contract_type"],
                     y=contract_df["negative_price_hours_exposure_eur"],
                     name="28 Negative Price Hour",
-                    marker=dict(color=PALETTE["negative_price"]),
+                    marker=dict(
+                        color=PALETTE["negative_price"],
+                        line=dict(color=_INK_PRIMARY, width=1.2),
+                    ),
                     text=val_labels,
                     textposition="outside",
+                    textfont=dict(family=_FONT_BODY, size=11, color=_INK_PRIMARY),
                     cliponaxis=False,
                     customdata=list(zip(val_labels, total_labels, solar_labels)),
                     hovertemplate=(
@@ -547,15 +619,15 @@ def build_contract_risk_chart(
             title=title,
             yaxis_title="Estimated Imbalance Exposure (EUR)",
             xaxis_title="Contract Type",
-            height=355,
-            top_margin=62,
+            height=370,
+            top_margin=66,
         )
         fig.update_layout(showlegend=False, hovermode="closest")
         return fig
 
     title = (
-        f"Risiko Contract Type: Total vs Krisis Agu 2022 ({multiplier:.1f}x)"
-        "<br><sup>Perbandingan beban simulasi antar tarif</sup>"
+        f"Risiko Contract Type ({multiplier:.1f}x)"
+        "<br><sup>Total vs Krisis Agu 2022</sup>"
     )
     if contract_df.empty:
         return _empty_figure(title)
@@ -578,10 +650,10 @@ def build_contract_risk_chart(
                 x=contract_df["contract_type"],
                 y=contract_df[col],
                 name=label,
-                marker=dict(color=color),
+                marker=dict(color=color, line=dict(color=_INK_PRIMARY, width=1.0)),
                 text=text_vals,
                 textposition="outside",
-                textfont=dict(size=10),
+                textfont=dict(family=_FONT_BODY, size=10.5, color=_INK_PRIMARY),
                 cliponaxis=False,
                 customdata=customdata,
                 hovertemplate=(
@@ -605,8 +677,8 @@ def build_contract_risk_chart(
         title=title,
         yaxis_title="Estimated Imbalance Exposure (EUR)",
         xaxis_title="Contract Type",
-        height=355,
-        top_margin=70,
+        height=370,
+        top_margin=74,
     )
-    fig.update_layout(barmode="group", bargap=0.2, bargroupgap=0.12)
+    fig.update_layout(barmode="group", bargap=0.22, bargroupgap=0.12)
     return fig
