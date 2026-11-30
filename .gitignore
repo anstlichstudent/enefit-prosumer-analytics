@@ -5,6 +5,8 @@
 AGENTS.md
 docs/agents/
 skills-lock.json
+DESIGN.md
+anti-slop/
 
 # Raw Kaggle dataset & archives
 data/raw/
